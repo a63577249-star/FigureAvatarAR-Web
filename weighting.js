@@ -47,9 +47,9 @@ async function extendArmWeightsOverSurface(dense,allowedInfluences,graph,armSurf
       const isSleeveComponent=component!=null&&component>=0&&armSurfaceComponents?.[component]===1;
       const lowerBodyVertex=y<hipY+extent.y*0.04;
       const outsideTorsoSide=(x-center.x)*side>=lateralLimit;
-      const hangingSleeveBand=outsideTorsoSide&&y<armMinY-extent.y*0.025&&y>=hipY-extent.y*0.12;
-      const allowedDown=isSleeveComponent||hangingSleeveBand?Math.max(rootSize*0.56,extent.y*0.34):verticalPaddingDown;
-      const allowedRadius=isSleeveComponent||hangingSleeveBand?Math.max(rootSize*0.58,extent.y*0.32):corridorRadius;
+      const hangingSleeveBand=outsideTorsoSide&&y<armMinY-extent.y*0.025&&y>=hipY-extent.y*0.15;
+      const allowedDown=isSleeveComponent||hangingSleeveBand?Math.max(rootSize*0.60,extent.y*0.36):verticalPaddingDown;
+      const allowedRadius=isSleeveComponent||hangingSleeveBand?Math.max(rootSize*0.62,extent.y*0.36):corridorRadius;
       // Kimono-like sleeves can hang well below the elbow when the arm is
       // raised. Extend the corridor downward more than upward so the hanging
       // hem follows the connected sleeve without reaching hats or hair.
@@ -101,12 +101,23 @@ async function extendArmWeightsOverSurface(dense,allowedInfluences,graph,armSurf
         &&nearest>nearestCore+rootSize*(lowerBodyVertex?0.025:0.045))continue;
       if(lowerBodyVertex&&nearestLeg+rootSize*0.045<nearest&&!lowerSleeveCandidate)continue;
       mask[vertex]=1;
-      // A locally inferred hem corridor may continue an existing sleeve
-      // label, but must never create the first arm seed on lower clothing.
-      if(hangingSleeveBand&&!isSleeveComponent)continue;
+      // A locally inferred hem corridor may continue from an adjacent surface
+      // vertex already labelled to this arm, but cannot seed from lower
+      // clothing on its own.
+      if(hangingSleeveBand&&!isSleeveComponent){
+        let touchesArmSeed=false;
+        if(graph)for(let edge=graph.offsets[vertex];edge<graph.offsets[vertex+1]&&!touchesArmSeed;edge++){
+          const neighbor=graph.neighbors[edge],neighborOffset=neighbor*boneCount;
+          for(const armSegment of sideSegments){
+            if(allowedInfluences[neighborOffset+armSegment.a]&&dense[neighborOffset+armSegment.a]>0.04
+              ||allowedInfluences[neighborOffset+armSegment.b]&&dense[neighborOffset+armSegment.b]>0.04){touchesArmSeed=true;break;}
+          }
+        }
+        if(!touchesArmSeed)continue;
+      }
       const shoulderRootSeed=/^(Left|Right)(Shoulder|UpperArm)$/.test(nearestSegment.name)
         &&(nearestSegment.name.endsWith('Shoulder')?nearestT>0.45:nearestT<0.78);
-      const activeSeedRadius=shoulderRootSeed?shoulderSeedRadius:lowerSleeveCandidate?Math.max(seedRadius,extent.y*0.20):seedRadius;
+      const activeSeedRadius=shoulderRootSeed?shoulderSeedRadius:lowerSleeveCandidate?Math.max(seedRadius,extent.y*0.25):seedRadius;
       if(nearest>activeSeedRadius)continue;
       // Seed a narrow band of the sleeve even when it belongs to the same
       // connected mesh component as the torso. Require the arm chain to be at
@@ -133,7 +144,7 @@ async function extendArmWeightsOverSurface(dense,allowedInfluences,graph,armSurf
   // Spread arm labels through adjacent surface vertices near the arm chain.
   // The side and chain corridor prevents the neighborhood walk from crossing
   // the armpit into the chest or continuing down the torso.
-  const maxDistance=Math.max(rootSize*0.58,extent.y*0.24),sigma=Math.max(rootSize*0.29,extent.y*0.11,1e-5),spreadScale=0.66;
+  const maxDistance=Math.max(rootSize*0.58,extent.y*0.27),sigma=Math.max(rootSize*0.29,extent.y*0.12,1e-5),spreadScale=0.72;
   let processedBones=0;
   for(const boneIndex of armBones){
     const boneName=BONE_DEFS[boneIndex].name,sideName=boneName.startsWith('Left')?'Left':'Right';
@@ -424,9 +435,9 @@ async function generateMeshWeights(entry,bonesByName,rootSize){
     const hemSide=closestArmSegment?.name.startsWith('Left')?1:-1;
     const hemArmMinY=armMinYBySide.get(hemSide===1?'Left':'Right');
     const localHangingSleeveBand=(px-modelCenter.x)*hemSide>=Math.max(rootSize*0.045,modelExtent.x*0.09)
-      &&py<hemArmMinY-modelExtent.y*0.025&&py>=hipY-modelExtent.y*0.12;
+      &&py<hemArmMinY-modelExtent.y*0.025&&py>=hipY-modelExtent.y*0.15;
     const sleeveHemNearArm=(isSleeveComponent
-      &&closestArmDistance<=Math.max(rootSize*0.58,modelExtent.y*0.32)
+      &&closestArmDistance<=Math.max(rootSize*0.62,modelExtent.y*0.36)
       &&closestArmDistance<=closestCoreDistance+Math.max(rootSize*0.16,modelExtent.y*0.035)
       &&(!lowerBodyVertex||closestArmDistance<=closestLegDistance+Math.max(rootSize*0.12,modelExtent.y*0.025)))
       ||(localHangingSleeveBand&&closestArmSegment&&closestArmDistance<=closestCoreDistance+rootSize*0.07

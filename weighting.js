@@ -29,7 +29,10 @@ async function extendArmWeightsOverSurface(dense,allowedInfluences,graph,armSurf
   const armCorridors=new Map();
   for(const sideName of ['Left','Right']){
     const side=sideName==='Left'?1:-1;
-    const sideSegments=segments.filter(segment=>segment.isArmInfluence&&segment.name.startsWith(sideName));
+    // Use only child arm-chain segments here. The shoulder segment starts at
+    // the chest bone, so treating it as an arm segment injects torso weights
+    // into the sleeve root and leaves the inner hem attached to the body.
+    const sideSegments=segments.filter(segment=>segment.isArmLimb&&segment.name.startsWith(sideName));
     if(!sideSegments.length)continue;
     const armMinY=Math.min(...sideSegments.flatMap(segment=>[segment.ay,segment.by]));
     const armMaxY=Math.max(...sideSegments.flatMap(segment=>[segment.ay,segment.by]));
@@ -301,7 +304,10 @@ async function generateMeshWeights(entry,bonesByName,rootSize){
     let coreIndex=-1,coreT=0,coreDistance=Infinity;
     for(let s=0;s<segmentData.length;s++){
       const seg=segmentData[s];
-      if(armSurface&&!seg.isArmInfluence)continue;
+      // Sleeve surfaces must not inherit the parent chest weight through the
+      // chest-to-shoulder segment. The upper-arm segment begins at the
+      // shoulder bone and keeps the sleeve connected to the movable arm chain.
+      if(armSurface&&!seg.isArmLimb)continue;
       if(isHeadRegion&&seg.isArmInfluence)continue;
       if(!shoulderSegmentApplies(seg,px,py,pz))continue;
       const dx=px-seg.ax,dy=py-seg.ay,dz=pz-seg.az;

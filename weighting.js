@@ -126,7 +126,8 @@ async function extendArmWeightsOverSurface(dense,allowedInfluences,graph,armSurf
         lowerSleeveCandidate?extent.y*0.035:0,
         underarmSleeveCandidate?Math.max(rootSize*0.11,extent.y*0.025):0);
       if(nearest<=nearestCore+coreClearance){
-        const amount=(shoulderRootSeed?0.68:0.72)*Math.exp(-0.5*(nearest/activeSeedRadius)**2),offset=vertex*boneCount;
+        const baseArmAmount=lowerSleeveCandidate?0.84:shoulderRootSeed?0.68:0.72;
+        const amount=baseArmAmount*Math.exp(-0.5*(nearest/activeSeedRadius)**2),offset=vertex*boneCount;
         for(let b=0;b<boneCount;b++)dense[offset+b]*=(1-amount);
         dense[offset+nearestSegment.a]+=amount*(1-nearestT);
         dense[offset+nearestSegment.b]+=amount*nearestT;
@@ -144,7 +145,7 @@ async function extendArmWeightsOverSurface(dense,allowedInfluences,graph,armSurf
   // Spread arm labels through adjacent surface vertices near the arm chain.
   // The side and chain corridor prevents the neighborhood walk from crossing
   // the armpit into the chest or continuing down the torso.
-  const maxDistance=Math.max(rootSize*0.58,extent.y*0.27),sigma=Math.max(rootSize*0.29,extent.y*0.12,1e-5),spreadScale=0.72;
+  const maxDistance=Math.max(rootSize*0.58,extent.y*0.27),sigma=Math.max(rootSize*0.29,extent.y*0.12,1e-5),spreadScale=0.80;
   let processedBones=0;
   for(const boneIndex of armBones){
     const boneName=BONE_DEFS[boneIndex].name,sideName=boneName.startsWith('Left')?'Left':'Right';

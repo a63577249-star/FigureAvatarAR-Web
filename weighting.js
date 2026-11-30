@@ -92,15 +92,15 @@ async function extendArmWeightsOverSurface(dense,allowedInfluences,graph,armSurf
       // centerline-side cutoff only around the shoulder/upper-arm root. The
       // narrow height and core-distance tests below keep the bodice excluded.
       const nearArmRoot=/^(Left|Right)(Shoulder|UpperArm)$/.test(nearestSegment.name)
-        &&(nearestSegment.name.endsWith('Shoulder')?nearestT>0.15:nearestT<0.48)
-        &&nearest<=Math.max(rootSize*0.22,extent.y*0.105);
-      if(insideMedialBand&&(!isSleeveComponent||!nearArmRoot))continue;
+        &&(nearestSegment.name.endsWith('Shoulder')?nearestT>0.2:nearestT<0.38)
+        &&nearest<=Math.max(rootSize*0.16,extent.y*0.075);
+      if(insideMedialBand&&!nearArmRoot)continue;
       const lowerSleeveCandidate=(lowerBodyVertex||hangingSleeveBand)
         &&(isSleeveComponent||hangingSleeveBand)
         &&nearest<=nearestCore+Math.max(rootSize*0.16,extent.y*0.035)
         &&nearestLeg+Math.max(rootSize*0.12,extent.y*0.025)>=nearest;
       const underarmSleeveCandidate=nearArmRoot
-        &&nearest<=nearestCore+Math.max(rootSize*0.11,extent.y*0.025);
+        &&nearest<=nearestCore+Math.max(rootSize*0.08,extent.y*0.02);
       if((!isSleeveComponent&&!lowerSleeveCandidate||lowerBodyVertex&&!lowerSleeveCandidate)&&!underarmSleeveCandidate
         &&nearest>nearestCore+rootSize*(lowerBodyVertex?0.025:0.045))continue;
       if(lowerBodyVertex&&nearestLeg+rootSize*0.045<nearest&&!lowerSleeveCandidate)continue;

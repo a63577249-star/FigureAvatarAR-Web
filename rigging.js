@@ -957,7 +957,7 @@ function classifyArmSurfaceComponents(graph,segments,positions,bounds,rootSize){
   const armSegments=segments.filter(segment=>segment.isArmInfluence);
   const coreSegments=segments.filter(segment=>segment.isCore&&!segment.isArmInfluence);
   if(!armSegments.length)return flags;
-  const minY=new Float32Array(flags.length),maxY=new Float32Array(flags.length);
+  const minY=new Float32Array(flags.length),maxY=new Float32Array(flags.length),vertexCounts=new Uint32Array(flags.length),armSurfaceCounts=new Uint32Array(flags.length);
   minY.fill(Infinity);maxY.fill(-Infinity);
   const distanceToSegment=(px,py,pz,segment)=>{
     const dx=px-segment.ax,dy=py-segment.ay,dz=pz-segment.az;
@@ -966,17 +966,27 @@ function classifyArmSurfaceComponents(graph,segments,positions,bounds,rootSize){
   };
   for(let vertex=0;vertex<graph.componentIds.length;vertex++){
     const component=graph.componentIds[vertex],px=positions[vertex*3],py=positions[vertex*3+1],pz=positions[vertex*3+2];
+    vertexCounts[component]++;
     minY[component]=Math.min(minY[component],py);maxY[component]=Math.max(maxY[component],py);
+    if(Math.abs(px-center.x)<Math.max(extent.x*0.08,rootSize*0.025)
+      ||py<bounds.min.y+extent.y*0.34||py>bounds.min.y+extent.y*0.92)continue;
+    let nearestArm=Infinity,nearestCore=Infinity;
+    for(const segment of armSegments)nearestArm=Math.min(nearestArm,distanceToSegment(px,py,pz,segment));
+    for(const segment of coreSegments)nearestCore=Math.min(nearestCore,distanceToSegment(px,py,pz,segment));
+    if(nearestArm<=rootSize*0.42&&nearestArm<=nearestCore+rootSize*0.08)armSurfaceCounts[component]++;
   }
   for(let component=0;component<graph.componentCenters.length;component++){
     const componentCenter=graph.componentCenters[component];
     const lateral=Math.abs(componentCenter.x-center.x);
     const verticalOverlap=maxY[component]>=bounds.min.y+extent.y*0.36&&minY[component]<=bounds.min.y+extent.y*0.9;
-    if(lateral<Math.max(extent.x*0.12,rootSize*0.035)||!verticalOverlap)continue;
+    if(lateral<Math.max(extent.x*0.08,rootSize*0.025)||componentCenter.y<bounds.min.y+extent.y*0.40||!verticalOverlap)continue;
     let centerArmDistance=Infinity,centerCoreDistance=Infinity;
     for(const segment of armSegments)centerArmDistance=Math.min(centerArmDistance,distanceToSegment(componentCenter.x,componentCenter.y,componentCenter.z,segment));
     for(const segment of coreSegments)centerCoreDistance=Math.min(centerCoreDistance,distanceToSegment(componentCenter.x,componentCenter.y,componentCenter.z,segment));
-    if(centerArmDistance<=rootSize*0.27&&centerArmDistance<=centerCoreDistance+rootSize*0.025)flags[component]=1;
+    const centerNearArm=centerArmDistance<=rootSize*0.30&&centerArmDistance<=centerCoreDistance+rootSize*0.04;
+    const armSurfaceRatio=armSurfaceCounts[component]/Math.max(1,vertexCounts[component]);
+    const separateSurface=vertexCounts[component]<graph.componentIds.length*0.42;
+    if(centerNearArm||separateSurface&&armSurfaceRatio>=0.18)flags[component]=1;
   }
   return flags;
 }

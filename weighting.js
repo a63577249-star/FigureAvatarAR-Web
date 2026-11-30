@@ -47,7 +47,8 @@ async function extendArmWeightsOverSurface(dense,allowedInfluences,graph,armSurf
       if(vertex>0&&vertex%16384===0){setStatus(`袖の近傍頂点を調べています… ${sideName}`);await new Promise(resolve=>requestAnimationFrame(resolve));}
       const x=rootVertices[vertex*3],y=rootVertices[vertex*3+1],z=rootVertices[vertex*3+2];
       const component=graph?.componentIds?.[vertex];
-      const isSleeveComponent=component!=null&&component>=0&&armSurfaceComponents?.[component]===1;
+      const isSleeveComponent=component!=null&&component>=0&&armSurfaceComponents?.[component]===1
+        &&(x-center.x)*side>=0;
       const lowerBodyVertex=y<hipY+extent.y*0.04;
       const outsideTorsoSide=(x-center.x)*side>=lateralLimit;
       const hangingSleeveBand=outsideTorsoSide&&y<armMinY-extent.y*0.025&&y>=hipY-extent.y*0.17;
@@ -299,7 +300,11 @@ async function generateMeshWeights(entry,bonesByName,rootSize){
       const hdx=px-(headSegment.ax+headSegment.abx*ht),hdy=py-(headSegment.ay+headSegment.aby*ht),hdz=pz-(headSegment.az+headSegment.abz*ht);
       isHeadRegion=hdx*hdx+hdy*hdy+hdz*hdz<=headProtectRadius*headProtectRadius;
     }
-    const armSurface=!isHeadRegion&&component!=null&&component>=0&&armSurfaceComponents?.[component]===1;
+    const armSurfaceComponent=!isHeadRegion&&component!=null&&component>=0&&armSurfaceComponents?.[component]===1;
+    const armSurfaceSide=px-modelCenter.x>=0?'Left':'Right';
+    const armSurface=armSurfaceComponent
+      &&Math.abs(px-modelCenter.x)>=Math.max(modelExtent.x*0.08,rootSize*0.025)
+      &&py>=modelBounds.min.y+modelExtent.y*0.34&&py<=modelBounds.min.y+modelExtent.y*0.92;
     let primaryIndex=-1,primaryT=0,nearestDistance=Infinity;
     let coreIndex=-1,coreT=0,coreDistance=Infinity;
     for(let s=0;s<segmentData.length;s++){
@@ -307,7 +312,7 @@ async function generateMeshWeights(entry,bonesByName,rootSize){
       // Sleeve surfaces must not inherit the parent chest weight through the
       // chest-to-shoulder segment. The upper-arm segment begins at the
       // shoulder bone and keeps the sleeve connected to the movable arm chain.
-      if(armSurface&&!seg.isArmLimb)continue;
+      if(armSurface&&(!seg.isArmLimb||!seg.name.startsWith(armSurfaceSide)))continue;
       if(isHeadRegion&&seg.isArmInfluence)continue;
       if(!shoulderSegmentApplies(seg,px,py,pz))continue;
       const dx=px-seg.ax,dy=py-seg.ay,dz=pz-seg.az;

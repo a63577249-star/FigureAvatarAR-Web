@@ -441,8 +441,9 @@ async function generateMeshWeights(entry,bonesByName,rootSize){
       &&closestArmDistance<=Math.max(rootSize*0.62,modelExtent.y*0.36)
       &&closestArmDistance<=closestCoreDistance+Math.max(rootSize*0.16,modelExtent.y*0.035)
       &&(!lowerBodyVertex||closestArmDistance<=closestLegDistance+Math.max(rootSize*0.12,modelExtent.y*0.025)))
-      ||(localHangingSleeveBand&&closestArmSegment&&closestArmDistance<=closestCoreDistance+rootSize*0.07
-        &&closestArmDistance<=closestLegDistance+Math.max(rootSize*0.04,modelExtent.y*0.01)
+      ||(localHangingSleeveBand&&closestArmSegment
+        &&closestArmDistance<=closestCoreDistance+Math.max(rootSize*0.16,modelExtent.y*0.035)
+        &&closestArmDistance<=closestLegDistance+Math.max(rootSize*0.12,modelExtent.y*0.025)
         &&dense[offset+closestArmSegment.a]+dense[offset+closestArmSegment.b]>0.04);
     const sleeveStillNearArm=sleeveHemNearArm;
     const underarmSleeveNearArm=closestArmSegment

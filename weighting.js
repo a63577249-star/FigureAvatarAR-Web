@@ -90,7 +90,7 @@ async function extendArmWeightsOverSurface(dense,allowedInfluences,graph,armSurf
         &&nearest<=Math.max(rootSize*0.22,extent.y*0.105);
       if(insideMedialBand&&(!isSleeveComponent||!nearArmRoot))continue;
       const lowerSleeveCandidate=lowerBodyVertex&&isSleeveComponent
-        &&nearest<=nearestCore+rootSize*0.10&&nearestLeg+rootSize*0.025>=nearest;
+        &&nearest<=nearestCore+rootSize*0.16&&nearestLeg+rootSize*0.12>=nearest;
       const underarmSleeveCandidate=nearArmRoot
         &&nearest<=nearestCore+Math.max(rootSize*0.11,extent.y*0.025);
       if((!isSleeveComponent||lowerBodyVertex&&!lowerSleeveCandidate)&&!underarmSleeveCandidate
@@ -125,7 +125,7 @@ async function extendArmWeightsOverSurface(dense,allowedInfluences,graph,armSurf
   // Spread arm labels through adjacent surface vertices near the arm chain.
   // The side and chain corridor prevents the neighborhood walk from crossing
   // the armpit into the chest or continuing down the torso.
-  const maxDistance=rootSize*0.58,sigma=Math.max(rootSize*0.29,1e-5),spreadScale=0.66;
+  const maxDistance=Math.max(rootSize*0.58,extent.y*0.24),sigma=Math.max(rootSize*0.29,extent.y*0.11,1e-5),spreadScale=0.66;
   let processedBones=0;
   for(const boneIndex of armBones){
     const boneName=BONE_DEFS[boneIndex].name,sideName=boneName.startsWith('Left')?'Left':'Right';
@@ -409,8 +409,9 @@ async function generateMeshWeights(entry,bonesByName,rootSize){
     }
     const coreWins=closestArmDistance>closestCoreDistance+lowerBodyCoreMargin;
     const lowerBodyVertex=py<hipY+modelExtent.y*0.04;
-    const sleeveStillNearArm=isSleeveComponent&&closestArmDistance<=Math.max(rootSize*0.30,modelExtent.y*0.18)
-      &&(!lowerBodyVertex||closestArmDistance<=closestLegDistance+rootSize*0.025);
+    const sleeveHemNearArm=isSleeveComponent&&closestArmDistance<=Math.max(rootSize*0.42,modelExtent.y*0.22)
+      &&(!lowerBodyVertex||closestArmDistance<=closestLegDistance+rootSize*0.12);
+    const sleeveStillNearArm=sleeveHemNearArm;
     const underarmSleeveNearArm=closestArmSegment
       &&/^(Left|Right)(Shoulder|UpperArm)$/.test(closestArmSegment.name)
       &&(closestArmSegment.name.endsWith('Shoulder')?closestArmT>0.15:closestArmT<0.48)
@@ -418,7 +419,7 @@ async function generateMeshWeights(entry,bonesByName,rootSize){
       &&closestArmDistance<=Math.max(rootSize*0.22,modelExtent.y*0.105)
       &&closestArmDistance<=closestCoreDistance+Math.max(rootSize*0.11,modelExtent.y*0.025);
     const legOwnsLowerSurface=lowerBodyVertex&&closestLegDistance+Math.max(rootSize*0.045,modelExtent.y*0.035)<closestArmDistance;
-    if((coreWins&&!sleeveStillNearArm&&!underarmSleeveNearArm)||legOwnsLowerSurface){
+    if((coreWins&&!sleeveStillNearArm&&!underarmSleeveNearArm)||(legOwnsLowerSurface&&!sleeveHemNearArm)){
       for(const boneIndex of armBoneIndices)dense[offset+boneIndex]=0;
       normalizeWeights(dense,offset,boneCount);
     }
@@ -442,7 +443,7 @@ async function generateMeshWeights(entry,bonesByName,rootSize){
     if(py<hipY+modelExtent.y*0.04){
       // Keep a hanging sleeve tip when it remains closer to the arm than the
       // torso, but remove arm weights from lower-body fabric near the core.
-      if((closestArmDistance>lowerBodyArmClearance&&closestArmDistance>closestCoreDistance+lowerBodyCoreMargin)||legOwnsLowerSurface){
+      if(((closestArmDistance>lowerBodyArmClearance&&closestArmDistance>closestCoreDistance+lowerBodyCoreMargin)||legOwnsLowerSurface)&&!sleeveHemNearArm){
         for(const boneIndex of armBoneIndices)dense[offset+boneIndex]=0;
         normalizeWeights(dense,offset,boneCount);
       }

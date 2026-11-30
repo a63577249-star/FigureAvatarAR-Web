@@ -113,7 +113,9 @@ async function extendArmWeightsOverSurface(dense,allowedInfluences,graph,armSurf
               ||allowedInfluences[neighborOffset+armSegment.b]&&dense[neighborOffset+armSegment.b]>0.04){touchesArmSeed=true;break;}
           }
         }
-        if(!touchesArmSeed)continue;
+        const closeEnoughToSeedOnDetachedSleeve=lowerSleeveCandidate
+          &&nearest<=Math.max(seedRadius,extent.y*0.25);
+        if(!touchesArmSeed&&!closeEnoughToSeedOnDetachedSleeve)continue;
       }
       const shoulderRootSeed=/^(Left|Right)(Shoulder|UpperArm)$/.test(nearestSegment.name)
         &&(nearestSegment.name.endsWith('Shoulder')?nearestT>0.45:nearestT<0.78);

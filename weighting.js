@@ -302,9 +302,23 @@ async function generateMeshWeights(entry,bonesByName,rootSize){
     }
     const armSurfaceComponent=!isHeadRegion&&component!=null&&component>=0&&armSurfaceComponents?.[component]===1;
     const armSurfaceSide=px-modelCenter.x>=0?'Left':'Right';
+    let surfaceArmDistance=Infinity,surfaceCoreDistance=Infinity;
+    if(armSurfaceComponent&&py>=modelBounds.min.y+modelExtent.y*0.34&&py<=modelBounds.min.y+modelExtent.y*0.92){
+      for(const segment of segmentData){
+        if(segment.isArmLimb&&segment.name.startsWith(armSurfaceSide)){
+          const dx=px-segment.ax,dy=py-segment.ay,dz=pz-segment.az;
+          const t=segment.lengthSq>1e-12?THREE.MathUtils.clamp((dx*segment.abx+dy*segment.aby+dz*segment.abz)/segment.lengthSq,0,1):0;
+          surfaceArmDistance=Math.min(surfaceArmDistance,Math.hypot(px-(segment.ax+segment.abx*t),py-(segment.ay+segment.aby*t),pz-(segment.az+segment.abz*t)));
+        }else if(segment.isCore&&!segment.isArmInfluence){
+          const dx=px-segment.ax,dy=py-segment.ay,dz=pz-segment.az;
+          const t=segment.lengthSq>1e-12?THREE.MathUtils.clamp((dx*segment.abx+dy*segment.aby+dz*segment.abz)/segment.lengthSq,0,1):0;
+          surfaceCoreDistance=Math.min(surfaceCoreDistance,Math.hypot(px-(segment.ax+segment.abx*t),py-(segment.ay+segment.aby*t),pz-(segment.az+segment.abz*t)));
+        }
+      }
+    }
     const armSurface=armSurfaceComponent
-      &&Math.abs(px-modelCenter.x)>=Math.max(modelExtent.x*0.08,rootSize*0.025)
-      &&py>=modelBounds.min.y+modelExtent.y*0.34&&py<=modelBounds.min.y+modelExtent.y*0.92;
+      &&surfaceArmDistance<=Math.max(rootSize*0.64,modelExtent.y*0.38)
+      &&surfaceArmDistance<=surfaceCoreDistance+Math.max(rootSize*0.16,modelExtent.y*0.035);
     let primaryIndex=-1,primaryT=0,nearestDistance=Infinity;
     let coreIndex=-1,coreT=0,coreDistance=Infinity;
     for(let s=0;s<segmentData.length;s++){

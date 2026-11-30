@@ -211,6 +211,7 @@ async function generateMeshWeights(entry,bonesByName,rootSize){
   const count=sourcePositions.count,boneCount=BONE_DEFS.length;
   const rootVertices=entry.rootPositions;
   const modelBounds=modelLocalBounds(),modelCenter=modelBounds.getCenter(new THREE.Vector3()),modelExtent=modelBounds.getSize(new THREE.Vector3());
+  const hipY=BONE_DEFS.find(bone=>bone.name==='hip')?.position?.y??modelBounds.min.y+modelExtent.y*0.46;
   const indexByName=new Map(BONE_DEFS.map((bone,index)=>[bone.name,index]));
   const segmentData=BONE_DEFS.map((bone,index)=>{
     if(!bone.parent||!indexByName.has(bone.parent))return null;
@@ -302,8 +303,10 @@ async function generateMeshWeights(entry,bonesByName,rootSize){
     }
     const armSurfaceComponent=!isHeadRegion&&component!=null&&component>=0&&armSurfaceComponents?.[component]===1;
     const armSurfaceSide=px-modelCenter.x>=0?'Left':'Right';
+    const outerArmSide=Math.abs(px-modelCenter.x)>=Math.max(modelExtent.x*0.08,rootSize*0.025);
+    const localSleeveHeight=py>=hipY-modelExtent.y*0.015&&py<=armFreeHeadY;
     let surfaceArmDistance=Infinity,surfaceCoreDistance=Infinity;
-    if(armSurfaceComponent&&py>=modelBounds.min.y+modelExtent.y*0.34&&py<=modelBounds.min.y+modelExtent.y*0.92){
+    if(!isHeadRegion&&(armSurfaceComponent||outerArmSide&&localSleeveHeight)){
       for(const segment of segmentData){
         if(segment.isArmLimb&&segment.name.startsWith(armSurfaceSide)){
           const dx=px-segment.ax,dy=py-segment.ay,dz=pz-segment.az;
@@ -316,9 +319,12 @@ async function generateMeshWeights(entry,bonesByName,rootSize){
         }
       }
     }
-    const armSurface=armSurfaceComponent
+    const armSurface=armSurfaceComponent&&surfaceArmDistance<=Math.max(rootSize*0.64,modelExtent.y*0.38)
+      &&surfaceArmDistance<=surfaceCoreDistance+Math.max(rootSize*0.16,modelExtent.y*0.035);
+    const localSleeveSurface=!isHeadRegion&&outerArmSide&&localSleeveHeight
       &&surfaceArmDistance<=Math.max(rootSize*0.64,modelExtent.y*0.38)
       &&surfaceArmDistance<=surfaceCoreDistance+Math.max(rootSize*0.16,modelExtent.y*0.035);
+    const armSurfaceForWeights=armSurface||localSleeveSurface;
     let primaryIndex=-1,primaryT=0,nearestDistance=Infinity;
     let coreIndex=-1,coreT=0,coreDistance=Infinity;
     for(let s=0;s<segmentData.length;s++){
@@ -326,7 +332,7 @@ async function generateMeshWeights(entry,bonesByName,rootSize){
       // Sleeve surfaces must not inherit the parent chest weight through the
       // chest-to-shoulder segment. The upper-arm segment begins at the
       // shoulder bone and keeps the sleeve connected to the movable arm chain.
-      if(armSurface&&(!seg.isArmLimb||!seg.name.startsWith(armSurfaceSide)))continue;
+      if(armSurfaceForWeights&&(!seg.isArmLimb||!seg.name.startsWith(armSurfaceSide)))continue;
       if(isHeadRegion&&seg.isArmInfluence)continue;
       if(!shoulderSegmentApplies(seg,px,py,pz))continue;
       const dx=px-seg.ax,dy=py-seg.ay,dz=pz-seg.az;
@@ -335,7 +341,7 @@ async function generateMeshWeights(entry,bonesByName,rootSize){
       const ox=px-cx,oy=py-cy,oz=pz-cz,distance=Math.sqrt(ox*ox+oy*oy+oz*oz);
       hitDistances[s]=distance;hitParameters[s]=t;
       if(distance<nearestDistance){nearestDistance=distance;primaryIndex=s;primaryT=t;}
-      if(!armSurface&&seg.isCore&&distance<coreDistance){coreDistance=distance;coreIndex=s;coreT=t;}
+      if(!armSurfaceForWeights&&seg.isCore&&distance<coreDistance){coreDistance=distance;coreIndex=s;coreT=t;}
     }
     // The simplified rig has no toe bone. Vertices immediately below and near
     // an ankle must therefore follow that ankle instead of falling back to hip
@@ -357,7 +363,7 @@ async function generateMeshWeights(entry,bonesByName,rootSize){
     // Do not let a leg or forearm capture remote clothing/accessories merely
     // because it is the nearest of all bones. If it is outside the segment's
     // local reach, anchor it to the closest torso segment instead.
-    if(!isFootRegion&&!armSurface&&segmentData[primaryIndex].isDistalLimb){
+    if(!isFootRegion&&!armSurfaceForWeights&&segmentData[primaryIndex].isDistalLimb){
       const limbReach=influenceReach(segmentData[primaryIndex]);
       if(nearestDistance>limbReach&&coreIndex>=0){primaryIndex=coreIndex;primaryT=coreT;nearestDistance=coreDistance;}
     }
@@ -435,7 +441,6 @@ async function generateMeshWeights(entry,bonesByName,rootSize){
   // seam cannot be averaged back into the chest weights.
   const shoulderPatchRadius=Math.max(rootSize*0.11,modelExtent.y*0.11);
   const armBoneIndices=new Set(BONE_DEFS.map((bone,index)=>/^(Left|Right)(Shoulder|UpperArm|Elbow|Wrist)$/.test(bone.name)?index:-1).filter(index=>index>=0));
-  const hipY=BONE_DEFS.find(bone=>bone.name==='hip')?.position?.y??modelBounds.min.y+modelExtent.y*0.46;
   const lowerBodyArmClearance=Math.max(rootSize*0.055,modelExtent.y*0.05);
   const lowerBodyCoreMargin=Math.max(rootSize*0.025,modelExtent.y*0.02);
   const armMinYBySide=new Map(['Left','Right'].map(sideName=>{
@@ -464,10 +469,17 @@ async function generateMeshWeights(entry,bonesByName,rootSize){
     const hemArmMinY=armMinYBySide.get(hemSide===1?'Left':'Right');
     const localHangingSleeveBand=(px-modelCenter.x)*hemSide>=Math.max(rootSize*0.045,modelExtent.x*0.09)
       &&py<hemArmMinY-modelExtent.y*0.025&&py>=hipY-modelExtent.y*0.17;
-    const sleeveHemNearArm=(isSleeveComponent
+    const expectedArmSide=px-modelCenter.x>=0?'Left':'Right';
+    const localSleeveNearArm=closestArmSegment?.name.startsWith(expectedArmSide)
+      &&Math.abs(px-modelCenter.x)>=Math.max(modelExtent.x*0.08,rootSize*0.025)
+      &&py>=hipY-modelExtent.y*0.015&&py<=armFreeHeadY
+      &&closestArmDistance<=Math.max(rootSize*0.64,modelExtent.y*0.38)
+      &&closestArmDistance<=closestCoreDistance+Math.max(rootSize*0.16,modelExtent.y*0.035);
+    const sleeveHemNearArm=((isSleeveComponent
       &&closestArmDistance<=Math.max(rootSize*0.64,modelExtent.y*0.38)
       &&closestArmDistance<=closestCoreDistance+Math.max(rootSize*0.16,modelExtent.y*0.035)
       &&(!lowerBodyVertex||closestArmDistance<=closestLegDistance+Math.max(rootSize*0.12,modelExtent.y*0.025)))
+      ||localSleeveNearArm)
       ||(localHangingSleeveBand&&closestArmSegment
         &&closestArmDistance<=closestCoreDistance+Math.max(rootSize*0.16,modelExtent.y*0.035)
         &&closestArmDistance<=closestLegDistance+Math.max(rootSize*0.12,modelExtent.y*0.025)

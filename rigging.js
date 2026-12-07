@@ -1196,7 +1196,7 @@ async function runAiAutoRig(mode){
     if(IS_MOBILE_DEVICE) setStatus('PC向けUniRigをスマートフォンで実行中です。大きなモデルを取得するため、ページが再読み込みされる可能性があります。');
     const prediction=await aiSkeleton.predictAiSkeleton();
     const candidates=aiSkeleton.buildAiBoneDefs(prediction.tokens,prediction.center,prediction.longest,prediction.bounds);
-    const fitted=aiSkeleton.fitAiPredictionToBasic19(candidates);
+    const fitted=aiSkeleton.fitAiPredictionToBasic19(candidates,prediction.bounds);
     const nodes=fitted.bones;
     BONE_DEFS.splice(0,BONE_DEFS.length,...nodes);
     rigMode='ai';activeBoneName=BONE_DEFS[0].name;

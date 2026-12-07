@@ -2,27 +2,52 @@
 export function createAiSkeletonTools({THREE,getModelRoot,getModelEntries,modelLocalBounds,setStatus,isMobileDevice,templateBones}){
   let aiSessions=null;
   const TEMPLATE_BONES=templateBones;
-function sampleModelSurface(pointCount=16384) {
+const materialVisible=material=>!material||material.visible!==false&&!(material.transparent&&material.opacity<=1e-4);
+function collectVisibleSurfaceRanges(){
   const modelRoot=getModelRoot(),modelEntries=getModelEntries();
   modelRoot.updateMatrixWorld(true);
-  const inverseRoot=modelRoot.matrixWorld.clone().invert();
-  let triangleCount=0;
+  const inverseRoot=modelRoot.matrixWorld.clone().invert(),surfaces=[];
   for(const entry of modelEntries){
+    let visible=true;
+    for(let object=entry.mesh;object;object=object.parent){if(!object.visible){visible=false;break;}if(object===modelRoot)break;}
+    if(!visible)continue;
     const geometry=entry.geometry,position=geometry.attributes.position;
-    triangleCount+=Math.floor((geometry.index?.count||position.count)/3);
+    if(!position)continue;
+    const materials=Array.isArray(entry.material)?entry.material:[entry.material];
+    const indexCount=geometry.index?.count||position.count;
+    const drawStart=geometry.drawRange?.start||0;
+    const drawEnd=Math.min(indexCount,drawStart+(Number.isFinite(geometry.drawRange?.count)?geometry.drawRange.count:indexCount));
+    if(Array.isArray(entry.material)&&geometry.groups?.length){
+      for(const group of geometry.groups){
+        if(!materialVisible(materials[group.materialIndex]))continue;
+        const start=Math.max(drawStart,group.start),end=Math.min(drawEnd,group.start+group.count);
+        if(end-start>=3)surfaces.push({entry,start,count:end-start});
+      }
+    }else if(materials.some(materialVisible)&&drawEnd-drawStart>=3){
+      surfaces.push({entry,start:drawStart,count:drawEnd-drawStart});
+    }
   }
+  return {modelRoot,inverseRoot,surfaces};
+}
+function sampleModelSurface(pointCount=16384) {
+  const {modelRoot,inverseRoot,surfaces:drawSurfaces}=collectVisibleSurfaceRanges();
+  let triangleCount=0;
+  for(const surface of drawSurfaces)triangleCount+=Math.floor(surface.count/3);
   if(!triangleCount)throw new Error('三角形メッシュがありません。');
   const triangleData=new Float32Array(triangleCount*12);
   const cumulativeArea=new Float64Array(triangleCount);
+  const cornerNormals=new Float32Array(triangleCount*9);
+  const bounds=new THREE.Box3().makeEmpty();
   let used=0,totalArea=0;
-  for(const entry of modelEntries){
+  for(const surface of drawSurfaces){
+    const entry=surface.entry;
     const mesh=entry.mesh,geometry=entry.geometry,position=geometry.attributes.position;
     const normal=geometry.attributes.normal;
     const index=geometry.index?.array;
-    const indexCount=index?index.length:position.count;
+    const indexCount=surface.start+surface.count;
     const meshToRoot=inverseRoot.clone().multiply(mesh.matrixWorld);
     const normalMatrix=new THREE.Matrix3().getNormalMatrix(meshToRoot);
-    for(let i=0;i+2<indexCount;i+=3){
+    for(let i=surface.start;i+2<indexCount;i+=3){
       const ia=index?index[i]:i,ib=index?index[i+1]:i+1,ic=index?index[i+2]:i+2;
       const a=new THREE.Vector3().fromBufferAttribute(position,ia).applyMatrix4(meshToRoot);
       const b=new THREE.Vector3().fromBufferAttribute(position,ib).applyMatrix4(meshToRoot);
@@ -30,6 +55,7 @@ function sampleModelSurface(pointCount=16384) {
       const cross=b.clone().sub(a).cross(c.clone().sub(a));
       const area=cross.length()*0.5;
       if(area<=1e-12)continue;
+      bounds.expandByPoint(a);bounds.expandByPoint(b);bounds.expandByPoint(c);
       let na,nb,nc;
       if(normal){
         na=new THREE.Vector3().fromBufferAttribute(normal,ia).applyMatrix3(normalMatrix).normalize();
@@ -40,30 +66,14 @@ function sampleModelSurface(pointCount=16384) {
       }
       const offset=used*12;
       triangleData.set([...a.toArray(),...b.toArray(),...c.toArray(),...na.toArray()],offset);
-      // Store the remaining vertex normals in a compact parallel block.
+      cornerNormals.set([...na.toArray(),...nb.toArray(),...nc.toArray()],used*9);
       totalArea+=area;cumulativeArea[used]=totalArea;
       used++;
-      // The temporary fields are appended below after allocation is trimmed.
-      if(!entry._aiTriangleNormals)entry._aiTriangleNormals=[];
-      entry._aiTriangleNormals.push(...nb.toArray(),...nc.toArray());
     }
   }
   if(!used||totalArea<=0)throw new Error('表面をサンプリングできませんでした。');
   const data=triangleData.slice(0,used*12),areas=cumulativeArea.slice(0,used);
-  // Keep normals for all three corners in a second compact array.
-  const normals=new Float32Array(used*9);
-  let cursor=0;
-  for(const entry of modelEntries){
-    const raw=entry._aiTriangleNormals||[];
-    for(let i=0;i<raw.length;i+=6){
-      const triIndex=cursor++;
-      if(triIndex>=used)break;
-      normals.set(data.subarray(triIndex*12+9,triIndex*12+12),triIndex*9);
-      normals.set(raw.slice(i,i+6),triIndex*9+3);
-    }
-    delete entry._aiTriangleNormals;
-  }
-  const bounds=modelLocalBounds(),size=bounds.getSize(new THREE.Vector3());
+  const normals=cornerNormals.slice(0,used*9),size=bounds.getSize(new THREE.Vector3());
   const center=bounds.getCenter(new THREE.Vector3());
   const longest=Math.max(size.x,size.y,size.z,1e-6);
   const vertices=new Float32Array(pointCount*3),sampledNormals=new Float32Array(pointCount*3);
@@ -401,21 +411,23 @@ function buildAiBoneDefs(tokens,center,longest,bounds){
   }));
 }
 
-function fitAiPredictionToBasic19(candidates){
-  const box=modelLocalBounds(),size=box.getSize(new THREE.Vector3()),center=box.getCenter(new THREE.Vector3());
+function fitAiPredictionToBasic19(candidates,visibleBounds=null){
+  const box=visibleBounds?.clone?.()||modelLocalBounds(),size=box.getSize(new THREE.Vector3()),center=box.getCenter(new THREE.Vector3());
   const height=Math.max(size.y,0.001),width=Math.max(size.x,0.001),longest=Math.max(size.x,size.y,size.z,0.001);
   const y=ratio=>box.min.y+height*ratio,x=ratio=>center.x+width*ratio;
   // Accessory bounds can be wider than the body, so estimate the arm endpoint
   // from vertices in the upper-body band and cap it by body height.
   const armReachLimit=Math.min(width*0.49,height*0.38);
   const legSpacing=Math.min(width*0.09,height*0.04);
+  const visibleSurfaces=collectVisibleSurfaceRanges().surfaces;
   const estimateArmEndpoint=side=>{
     let farthest=height*0.12,endpointY=y(0.54);
-    for(const entry of getModelEntries()){
-      const positions=entry.rootPositions;if(!positions)continue;
-      const count=positions.length/3,step=Math.max(1,Math.ceil(count/80000));
-      for(let vertex=0;vertex<count;vertex+=step){
-        const offset=vertex*3,px=positions[offset],py=positions[offset+1];
+    for(const surface of visibleSurfaces){
+      const entry=surface.entry,positions=entry.rootPositions;if(!positions)continue;
+      const index=entry.geometry.index?.array;
+      const end=surface.start+surface.count,step=Math.max(3,Math.ceil(surface.count/240000/3)*3);
+      for(let i=surface.start;i+2<end;i+=step){
+        const vertex=index?index[i]:i,offset=vertex*3,px=positions[offset],py=positions[offset+1];
         const ratio=(py-box.min.y)/height,lateral=(px-center.x)*side;
         if(ratio<0.50||ratio>0.86||lateral<=farthest)continue;
         farthest=lateral;endpointY=py;

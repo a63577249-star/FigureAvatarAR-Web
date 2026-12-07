@@ -73,11 +73,9 @@ function sampleModelSurface(pointCount=16384) {
   }
   if(!used||totalArea<=0)throw new Error('表面をサンプリングできませんでした。');
   const data=triangleData.slice(0,used*12),areas=cumulativeArea.slice(0,used);
-  const normals=cornerNormals.slice(0,used*9),size=bounds.getSize(new THREE.Vector3());
-  const center=bounds.getCenter(new THREE.Vector3());
-  const longest=Math.max(size.x,size.y,size.z,1e-6);
-  const vertices=new Float32Array(pointCount*3),sampledNormals=new Float32Array(pointCount*3);
-  for(let sample=0;sample<pointCount;sample++){
+  const normals=cornerNormals.slice(0,used*9),candidateCount=pointCount*2;
+  const candidates=new Float32Array(candidateCount*3),candidateNormals=new Float32Array(candidateCount*3);
+  for(let sample=0;sample<candidateCount;sample++){
     const target=Math.random()*totalArea;
     let low=0,high=used-1;
     while(low<high){const mid=(low+high)>>1;if(areas[mid]<target)low=mid+1;else high=mid;}
@@ -85,13 +83,40 @@ function sampleModelSurface(pointCount=16384) {
     const root=Math.sqrt(Math.random()),u=1-root,v=root*(1-Math.random()),w=1-u-v;
     for(let axis=0;axis<3;axis++){
       const coordinate=data[offset+axis]*u+data[offset+3+axis]*v+data[offset+6+axis]*w;
-      vertices[sample*3+axis]=(coordinate-center.getComponent(axis))*2/longest;
-      sampledNormals[sample*3+axis]=normals[no+axis]*u+normals[no+3+axis]*v+normals[no+6+axis]*w;
+      candidates[sample*3+axis]=coordinate;
+      candidateNormals[sample*3+axis]=normals[no+axis]*u+normals[no+3+axis]*v+normals[no+6+axis]*w;
     }
-    const n=new THREE.Vector3(sampledNormals[sample*3],sampledNormals[sample*3+1],sampledNormals[sample*3+2]).normalize();
-    sampledNormals[sample*3]=n.x;sampledNormals[sample*3+1]=n.y;sampledNormals[sample*3+2]=n.z;
+    const n=new THREE.Vector3(candidateNormals[sample*3],candidateNormals[sample*3+1],candidateNormals[sample*3+2]).normalize();
+    candidateNormals[sample*3]=n.x;candidateNormals[sample*3+1]=n.y;candidateNormals[sample*3+2]=n.z;
   }
-  return {vertices,normals:sampledNormals,center,longest,bounds};
+  const quantile=(axis,fraction)=>{
+    const values=new Float32Array(candidateCount);
+    for(let i=0;i<candidateCount;i++)values[i]=candidates[i*3+axis];
+    values.sort();return values[Math.floor((candidateCount-1)*fraction)];
+  };
+  const robustBounds=new THREE.Box3(
+    new THREE.Vector3(quantile(0,0.02),quantile(1,0.02),quantile(2,0.02)),
+    new THREE.Vector3(quantile(0,0.98),quantile(1,0.98),quantile(2,0.98))
+  );
+  const center=robustBounds.getCenter(new THREE.Vector3()),size=robustBounds.getSize(new THREE.Vector3());
+  const longest=Math.max(size.x,size.y,size.z,1e-6),inside=[];
+  for(let i=0;i<candidateCount;i++){
+    const offset=i*3;
+    if(candidates[offset]<robustBounds.min.x||candidates[offset]>robustBounds.max.x
+      ||candidates[offset+1]<robustBounds.min.y||candidates[offset+1]>robustBounds.max.y
+      ||candidates[offset+2]<robustBounds.min.z||candidates[offset+2]>robustBounds.max.z)continue;
+    inside.push(i);
+  }
+  if(!inside.length)throw new Error('装飾品を除いたモデル本体の範囲を計算できませんでした。');
+  const vertices=new Float32Array(pointCount*3),sampledNormals=new Float32Array(pointCount*3);
+  for(let sample=0;sample<pointCount;sample++){
+    const source=inside[Math.floor(Math.random()*inside.length)],sourceOffset=source*3,targetOffset=sample*3;
+    for(let axis=0;axis<3;axis++){
+      vertices[targetOffset+axis]=(candidates[sourceOffset+axis]-center.getComponent(axis))*2/longest;
+      sampledNormals[targetOffset+axis]=candidateNormals[sourceOffset+axis];
+    }
+  }
+  return {vertices,normals:sampledNormals,center,longest,bounds:robustBounds};
 }
 
 function allowedAiToken(logits,coordinateCount,branchCoordinatesRemaining,hasCoordinates){
@@ -427,7 +452,8 @@ function fitAiPredictionToBasic19(candidates,visibleBounds=null){
       const index=entry.geometry.index?.array;
       const end=surface.start+surface.count,step=Math.max(3,Math.ceil(surface.count/240000/3)*3);
       for(let i=surface.start;i+2<end;i+=step){
-        const vertex=index?index[i]:i,offset=vertex*3,px=positions[offset],py=positions[offset+1];
+        const vertex=index?index[i]:i,offset=vertex*3,px=positions[offset],py=positions[offset+1],pz=positions[offset+2];
+        if(px<box.min.x||px>box.max.x||py<box.min.y||py>box.max.y||pz<box.min.z||pz>box.max.z)continue;
         const ratio=(py-box.min.y)/height,lateral=(px-center.x)*side;
         if(ratio<0.50||ratio>0.86||lateral<=farthest)continue;
         farthest=lateral;endpointY=py;

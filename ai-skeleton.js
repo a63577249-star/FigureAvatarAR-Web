@@ -340,9 +340,10 @@ async function predictAiSkeleton(){
     catch(error){throw new Error(`関節 ${step+1} の結果取得中にGPUが停止しました: ${error.message||error}`);}
     const logits=logitsData.subarray((sequenceLength-1)*vocab,sequenceLength*vocab);
     const canEndAtBoundary=branchCoordinatesRemaining===0&&coordinateCount%6===0&&hasCoordinates;
-    // Keep mobile KV-cache growth bounded. End only between complete joints,
-    // where EOS is a valid token in the model's sequence grammar.
-    const token=isMobile&&step>=256&&canEndAtBoundary
+    // Keep decoder growth bounded on both PC and mobile. UniRig may continue
+    // producing valid branches without emitting EOS, so close the sequence at
+    // the first complete-joint boundary after enough candidates are available.
+    const token=step>=256&&canEndAtBoundary
       ?258
       :allowedAiToken(logits,coordinateCount,branchCoordinatesRemaining,hasCoordinates);
     logitsTensor.dispose?.();

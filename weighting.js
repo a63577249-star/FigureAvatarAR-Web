@@ -648,6 +648,11 @@ function unifyAdjacentMeshSeamWeights(entries,boneCount,rootSize){
   const headBone=BONE_DEFS.find(bone=>bone.name==='head'),hipY=BONE_DEFS.find(bone=>bone.name==='hip')?.position?.y??bounds.min.y+height*0.46;
   const chestY=BONE_DEFS.find(bone=>bone.name==='chest')?.position?.y??bounds.min.y+height*0.74;
   const flankCoreIndices=new Set(['hip','supine','chest'].map(name=>indexByName.get(name)).filter(index=>index!=null));
+  const shoulderSupportBySide=new Map();
+  for(const sideName of ['Left','Right']){
+    const shoulderIndex=indexByName.get(`${sideName}Shoulder`),upperArmIndex=indexByName.get(`${sideName}UpperArm`);
+    if(shoulderIndex!=null&&upperArmIndex!=null)shoulderSupportBySide.set(sideName,new Set([shoulderIndex,upperArmIndex]));
+  }
   const shoulderLateral=BONE_DEFS
     .filter(bone=>/^(Left|Right)Shoulder$/.test(bone.name)&&bone.position)
     .map(bone=>Math.abs(bone.position.x-center.x));
@@ -681,11 +686,21 @@ function unifyAdjacentMeshSeamWeights(entries,boneCount,rootSize){
     for(let vertex=0;vertex<positions.length/3;vertex++){
       if(protectedVertices.get(entry)?.has(vertex))continue;
       const x=positions[vertex*3],y=positions[vertex*3+1],z=positions[vertex*3+2];
+      let shoulderSide=null,shoulderDistance=Infinity;
+      for(const sideName of ['Left','Right']){
+        const shoulder=BONE_DEFS[indexByName.get(`${sideName}Shoulder`)];
+        if(!shoulder?.position)continue;
+        const distance=Math.hypot(x-shoulder.position.x,y-shoulder.position.y,z-shoulder.position.z);
+        if(distance<shoulderDistance){shoulderDistance=distance;shoulderSide=sideName;}
+      }
+      const shoulderRootZone=shoulderSide!=null
+        &&shoulderDistance<=Math.max(height*0.13,rootSize*0.12)
+        &&y<bounds.min.y+height*0.82;
       // After diffusion and seam averaging, keep the side of the abdomen on
       // the waist/spine/chest chain. Nearby arm and leg chains were otherwise
       // able to leak into flank vertices through coincident garment seams.
       const flankTorso=y>=hipY-height*0.06&&y<=chestY-height*0.025
-        &&Math.abs(x-center.x)<=flankHalfWidth;
+        &&Math.abs(x-center.x)<=flankHalfWidth&&!shoulderRootZone;
       if(flankTorso){
         let sum=0;
         for(let slot=0;slot<4;slot++){
@@ -710,7 +725,9 @@ function unifyAdjacentMeshSeamWeights(entries,boneCount,rootSize){
       let sum=0;
       for(let slot=0;slot<4;slot++){
         const at=vertex*4+slot;
-        if(armIndices.has(index.array[at]))weight.array[at]=0;
+        const boneIndex=index.array[at];
+        const preserveShoulder=shoulderRootZone&&shoulderSupportBySide.get(shoulderSide)?.has(boneIndex);
+        if(armIndices.has(boneIndex)&&!preserveShoulder)weight.array[at]=0;
         sum+=weight.array[at];
       }
       if(sum<=1e-8){

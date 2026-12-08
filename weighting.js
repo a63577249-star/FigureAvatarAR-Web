@@ -648,7 +648,16 @@ function unifyAdjacentMeshSeamWeights(entries,boneCount,rootSize){
   const headBone=BONE_DEFS.find(bone=>bone.name==='head'),hipY=BONE_DEFS.find(bone=>bone.name==='hip')?.position?.y??bounds.min.y+height*0.46;
   const chestY=BONE_DEFS.find(bone=>bone.name==='chest')?.position?.y??bounds.min.y+height*0.74;
   const flankCoreIndices=new Set(['hip','supine','chest'].map(name=>indexByName.get(name)).filter(index=>index!=null));
-  const flankHalfWidth=Math.min(height*0.22,Math.max(height*0.13,extent.x*0.11));
+  const shoulderLateral=BONE_DEFS
+    .filter(bone=>/^(Left|Right)Shoulder$/.test(bone.name)&&bone.position)
+    .map(bone=>Math.abs(bone.position.x-center.x));
+  const shoulderHalfWidth=shoulderLateral.length
+    ?Math.min(...shoulderLateral)
+    :Math.max(height*0.13,extent.x*0.11);
+  // Use the placed shoulder span as a rough body-width guide. The previous
+  // narrow center strip missed the actual side abdomen on broad or stylized
+  // models, allowing arm and leg weights to survive there.
+  const flankHalfWidth=Math.min(extent.x*0.31,Math.max(height*0.13,shoulderHalfWidth*0.90));
   const closestFlankCore=(x,y,z)=>{
     let nearest=indexByName.get('supine')??indexByName.get('hip')??0,best=Infinity;
     for(const index of flankCoreIndices){
@@ -675,7 +684,7 @@ function unifyAdjacentMeshSeamWeights(entries,boneCount,rootSize){
       // After diffusion and seam averaging, keep the side of the abdomen on
       // the waist/spine/chest chain. Nearby arm and leg chains were otherwise
       // able to leak into flank vertices through coincident garment seams.
-      const flankTorso=y>=hipY-height*0.04&&y<=chestY-height*0.035
+      const flankTorso=y>=hipY-height*0.06&&y<=chestY-height*0.025
         &&Math.abs(x-center.x)<=flankHalfWidth;
       if(flankTorso){
         let sum=0;

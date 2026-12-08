@@ -446,7 +446,7 @@ function fitAiPredictionToBasic19(candidates,visibleBounds=null){
   const legSpacing=Math.min(width*0.09,height*0.04);
   const visibleSurfaces=collectVisibleSurfaceRanges().surfaces;
   const estimateArmEndpoint=side=>{
-    let farthest=height*0.12,endpointY=y(0.54);
+    let farthest=height*0.12,endpointY=y(0.72);
     for(const surface of visibleSurfaces){
       const entry=surface.entry,positions=entry.rootPositions;if(!positions)continue;
       const index=entry.geometry.index?.array;
@@ -460,18 +460,21 @@ function fitAiPredictionToBasic19(candidates,visibleBounds=null){
       }
     }
     const reach=Math.min(farthest,armReachLimit);
-    return {x:center.x+side*reach*0.94,y:y(0.68)+(endpointY-y(0.68))*0.90};
+    return {x:center.x+side*reach*0.94,y:y(0.82)+(endpointY-y(0.82))*0.90};
   };
   const targetByName=new Map([
-    ['hip',new THREE.Vector3(center.x,y(.46),center.z)],
-    ['supine',new THREE.Vector3(center.x,y(.54),center.z)],
-    ['chest',new THREE.Vector3(center.x,y(.62),center.z)],
-    ['neck',new THREE.Vector3(center.x,y(.70),center.z)],
-    ['head',new THREE.Vector3(center.x,y(.78),center.z)]
+    // The body landmarks must be measured from the visible model bounds.
+    // Older ratios placed the head, shoulders, and chest much too low on
+    // tall characters, while putting the pelvis below the actual waist.
+    ['hip',new THREE.Vector3(center.x,y(.52),center.z)],
+    ['supine',new THREE.Vector3(center.x,y(.62),center.z)],
+    ['chest',new THREE.Vector3(center.x,y(.74),center.z)],
+    ['neck',new THREE.Vector3(center.x,y(.84),center.z)],
+    ['head',new THREE.Vector3(center.x,y(.92),center.z)]
   ]);
   for(const [side,prefix] of [[1,'Left'],[-1,'Right']]){
     const shoulderOffset=Math.min(width*0.16,height*0.075);
-    const shoulder=new THREE.Vector3(center.x+side*shoulderOffset,y(.68),center.z);
+    const shoulder=new THREE.Vector3(center.x+side*shoulderOffset,y(.82),center.z);
     const endpoint=estimateArmEndpoint(side);
     const wrist=new THREE.Vector3(endpoint.x,endpoint.y,center.z);
     targetByName.set(`${prefix}Shoulder`,shoulder);
@@ -481,7 +484,7 @@ function fitAiPredictionToBasic19(candidates,visibleBounds=null){
     targetByName.set(`${prefix}Elbow`,shoulder.clone().lerp(wrist,0.55));
     targetByName.set(`${prefix}Wrist`,wrist);
     targetByName.set(`${prefix}UpperLeg`,new THREE.Vector3(center.x+side*legSpacing,y(.40),center.z));
-    targetByName.set(`${prefix}Knee`,new THREE.Vector3(center.x+side*legSpacing,y(.18),center.z));
+    targetByName.set(`${prefix}Knee`,new THREE.Vector3(center.x+side*legSpacing,y(.22),center.z));
     targetByName.set(`${prefix}Ankle`,new THREE.Vector3(center.x+side*legSpacing,y(.03),center.z));
   }
   const bones=TEMPLATE_BONES.map(bone=>({...bone,position:null,surfacePoint:null,surfaceNormal:null,bone:null,marker:null}));

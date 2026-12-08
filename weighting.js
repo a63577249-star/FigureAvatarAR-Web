@@ -538,10 +538,13 @@ async function generateMeshWeights(entry,bonesByName,rootSize){
       const shoulderLateral=Math.abs(shoulder.bx-modelCenter.x);
       if((px-modelCenter.x)*side<shoulderLateral*0.72)continue;
       if(py>=armFreeHeadY)continue;
-      if(closestArmDistance>closestCoreDistance+lowerBodyCoreMargin)continue;
       const distance=Math.hypot(px-shoulder.bx,py-shoulder.by,pz-shoulder.bz);
       if(distance>=shoulderPatchRadius)continue;
-      const blend=0.42*(1-distance/shoulderPatchRadius)**1.35,shoulderBone=shoulder.b,upperArmBone=upperArm.b;
+      // The shoulder patch is anchored to the placed joint itself. Do not
+      // reject it merely because the chest segment is geometrically closer;
+      // that comparison was suppressing the shoulder on one side of posed or
+      // asymmetric models.
+      const blend=0.5*(1-distance/shoulderPatchRadius)**1.35,shoulderBone=shoulder.b,upperArmBone=upperArm.b;
       for(let b=0;b<boneCount;b++)dense[offset+b]*=(1-blend);
       dense[offset+shoulderBone]+=blend*0.62;
       dense[offset+upperArmBone]+=blend*0.38;

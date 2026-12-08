@@ -5,8 +5,8 @@ import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
 import { MTLLoader } from 'three/addons/loaders/MTLLoader.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
-import { createAiSkeletonTools } from './ai-skeleton.js?v=ai-eos-boundary-20261208';
-import { createWeightingTools } from './weighting.js?v=sleeve-hem-follow-20261130m';
+import { createAiSkeletonTools } from './ai-skeleton.js?v=ai-upperarm-outward-20261208';
+import { createWeightingTools } from './weighting.js?v=flank-core-weights-20261208';
 
 const BONE_DEFS = [
   ['hip','腰',null], ['supine','胴の付け根','hip'], ['chest','胸','supine'],
@@ -516,7 +516,7 @@ function placeStandardRig() {
     at(prefix+'Shoulder',shoulder.x,shoulder.y,shoulder.z);
     // Match the shoulder-side arrow tips in the rigging reference: the upper
     // arm point sits early in the sleeve and the elbow stays near the joint.
-    boneByName(prefix+'UpperArm').position=shoulder.clone().lerp(wrist,0.25);
+    boneByName(prefix+'UpperArm').position=shoulder.clone().lerp(wrist,0.38);
     const elbow=shoulder.clone().lerp(wrist,0.55);
     at(prefix+'Elbow',elbow.x,elbow.y,elbow.z);
     at(prefix+'Wrist',wrist.x,wrist.y,wrist.z);
@@ -1051,7 +1051,7 @@ function placeMobileFallbackRig(){
     const shoulder=new THREE.Vector3(center.x+side*shoulderOffset,y(.68),center.z);
     const wrist=new THREE.Vector3(center.x+side*armReach,y(.54),center.z);
     boneByName(prefix+'Shoulder').position=shoulder;
-    boneByName(prefix+'UpperArm').position=shoulder.clone().lerp(wrist,0.25);
+    boneByName(prefix+'UpperArm').position=shoulder.clone().lerp(wrist,0.38);
     boneByName(prefix+'Elbow').position=shoulder.clone().lerp(wrist,0.55);
     boneByName(prefix+'Wrist').position=wrist;
     set(prefix+'UpperLeg',center.x+side*legSpacing,y(.40));

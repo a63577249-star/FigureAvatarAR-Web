@@ -638,7 +638,7 @@ function unifyAdjacentMeshSeamWeights(entries,boneCount,rootSize){
   // Final ownership pass after seam averaging. Seam welding can reintroduce
   // arm weights into nearby head, torso, or skirt vertices, so sanitize the
   // exported attributes using the same body-relative bone-distance test.
-  const bounds=modelLocalBounds(),extent=bounds.getSize(new THREE.Vector3()),height=Math.max(extent.y,1e-6);
+  const bounds=modelLocalBounds(),extent=bounds.getSize(new THREE.Vector3()),center=bounds.getCenter(new THREE.Vector3()),height=Math.max(extent.y,1e-6);
   const indexByName=new Map(BONE_DEFS.map((bone,index)=>[bone.name,index]));
   const armIndices=new Set(BONE_DEFS.map((bone,index)=>/^(Left|Right)(Shoulder|UpperArm|Elbow|Wrist)$/.test(bone.name)?index:-1).filter(index=>index>=0));
   const links=BONE_DEFS.filter(bone=>bone.parent&&indexByName.has(bone.parent)).map(bone=>({name:bone.name,a:BONE_DEFS[indexByName.get(bone.parent)].position,b:bone.position}));
@@ -646,6 +646,17 @@ function unifyAdjacentMeshSeamWeights(entries,boneCount,rootSize){
   const coreLinks=links.filter(link=>['supine','chest','neck'].includes(link.name));
   const legLinks=links.filter(link=>/^(Left|Right)(UpperLeg|Knee|Ankle)$/.test(link.name));
   const headBone=BONE_DEFS.find(bone=>bone.name==='head'),hipY=BONE_DEFS.find(bone=>bone.name==='hip')?.position?.y??bounds.min.y+height*0.46;
+  const chestY=BONE_DEFS.find(bone=>bone.name==='chest')?.position?.y??bounds.min.y+height*0.74;
+  const flankCoreIndices=new Set(['hip','supine','chest'].map(name=>indexByName.get(name)).filter(index=>index!=null));
+  const flankHalfWidth=Math.min(height*0.22,Math.max(height*0.13,extent.x*0.11));
+  const closestFlankCore=(x,y,z)=>{
+    let nearest=indexByName.get('supine')??indexByName.get('hip')??0,best=Infinity;
+    for(const index of flankCoreIndices){
+      const bone=BONE_DEFS[index].position,distance=(x-bone.x)**2+(y-bone.y)**2+(z-bone.z)**2;
+      if(distance<best){best=distance;nearest=index;}
+    }
+    return nearest;
+  };
   const distanceToLinks=(x,y,z,list)=>{
     let best=Infinity;
     for(const link of list){
@@ -661,6 +672,24 @@ function unifyAdjacentMeshSeamWeights(entries,boneCount,rootSize){
     for(let vertex=0;vertex<positions.length/3;vertex++){
       if(protectedVertices.get(entry)?.has(vertex))continue;
       const x=positions[vertex*3],y=positions[vertex*3+1],z=positions[vertex*3+2];
+      // After diffusion and seam averaging, keep the side of the abdomen on
+      // the waist/spine/chest chain. Nearby arm and leg chains were otherwise
+      // able to leak into flank vertices through coincident garment seams.
+      const flankTorso=y>=hipY-height*0.04&&y<=chestY-height*0.035
+        &&Math.abs(x-center.x)<=flankHalfWidth;
+      if(flankTorso){
+        let sum=0;
+        for(let slot=0;slot<4;slot++){
+          const at=vertex*4+slot;
+          if(!flankCoreIndices.has(index.array[at]))weight.array[at]=0;
+          sum+=weight.array[at];
+        }
+        if(sum<=1e-8){
+          const fallback=closestFlankCore(x,y,z);
+          for(let slot=0;slot<4;slot++){index.array[vertex*4+slot]=slot===0?fallback:0;weight.array[vertex*4+slot]=slot===0?1:0;}
+        }else for(let slot=0;slot<4;slot++)weight.array[vertex*4+slot]/=sum;
+        continue;
+      }
       const armDistance=distanceToLinks(x,y,z,armLinks),coreDistance=distanceToLinks(x,y,z,coreLinks),legDistance=distanceToLinks(x,y,z,legLinks);
       const headDistance=headBone?Math.hypot(x-headBone.position.x,y-headBone.position.y,z-headBone.position.z):Infinity;
       const headZone=(y>=bounds.min.y+height*0.70||headDistance<=height*0.24)

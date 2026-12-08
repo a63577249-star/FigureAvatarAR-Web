@@ -481,7 +481,7 @@ function fitAiPredictionToBasic19(candidates,visibleBounds=null){
     targetByName.set(`${prefix}Shoulder`,shoulder);
     // Place the intermediate joints near the shoulder-side arrow tips in the
     // rigging reference, keeping the elbow out of the forearm.
-    targetByName.set(`${prefix}UpperArm`,shoulder.clone().lerp(wrist,0.25));
+    targetByName.set(`${prefix}UpperArm`,shoulder.clone().lerp(wrist,0.38));
     targetByName.set(`${prefix}Elbow`,shoulder.clone().lerp(wrist,0.55));
     targetByName.set(`${prefix}Wrist`,wrist);
     targetByName.set(`${prefix}UpperLeg`,new THREE.Vector3(center.x+side*legSpacing,y(.40),center.z));

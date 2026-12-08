@@ -1,5 +1,16 @@
 // Mesh skin-weight computation. UI and export controls stay in rigging.js.
 export function createWeightingTools({THREE,BONE_DEFS,modelLocalBounds,makeSurfaceDiffusionGraph,classifyArmSurfaceComponents,coincidentVertexGroups,getProtectedVertices,setStatus}){
+function sideSignForName(sideName,centerX){
+  const joint=BONE_DEFS.find(bone=>bone.name===`${sideName}Shoulder`&&bone.position)
+    ||BONE_DEFS.find(bone=>bone.name===`${sideName}UpperArm`&&bone.position);
+  const delta=joint?.position?.x-centerX;
+  return Number.isFinite(delta)&&Math.abs(delta)>1e-7?Math.sign(delta):(sideName==='Left'?1:-1);
+}
+function sideNameForX(x,centerX){
+  const sign=Math.sign(x-centerX);
+  if(!sign)return null;
+  return sign===sideSignForName('Left',centerX)?'Left':'Right';
+}
 function normalizeWeights(values,offset,boneCount){
   let sum=0;for(let b=0;b<boneCount;b++)sum+=values[offset+b];
   if(sum<=1e-12){values[offset]=1;sum=1;}
@@ -28,7 +39,7 @@ async function extendArmWeightsOverSurface(dense,allowedInfluences,graph,armSurf
   const hipY=BONE_DEFS.find(bone=>bone.name==='hip')?.position?.y??bounds.min.y+extent.y*0.46;
   const armCorridors=new Map();
   for(const sideName of ['Left','Right']){
-    const side=sideName==='Left'?1:-1;
+    const side=sideSignForName(sideName,center.x);
     // Use only child arm-chain segments here. The shoulder segment starts at
     // the chest bone, so treating it as an arm segment injects torso weights
     // into the sleeve root and leaves the inner hem attached to the body.
@@ -246,7 +257,7 @@ async function generateMeshWeights(entry,bonesByName,rootSize){
   };
   const shoulderSegmentApplies=(segment,px,py,pz)=>{
     if(!/Shoulder$/.test(segment.name))return true;
-    const sideName=segment.name.startsWith('Left')?'Left':'Right',side=sideName==='Left'?1:-1;
+    const sideName=segment.name.startsWith('Left')?'Left':'Right',side=sideSignForName(sideName,modelCenter.x);
     const shoulderLateral=Math.abs((segment.ax+segment.bx)*0.5-modelCenter.x);
     const shoulder=shoulderSegments.get(segment.name);
     const shoulderPatchRadius=Math.max(rootSize*0.18,modelExtent.y*0.075);
@@ -302,7 +313,7 @@ async function generateMeshWeights(entry,bonesByName,rootSize){
       isHeadRegion=hdx*hdx+hdy*hdy+hdz*hdz<=headProtectRadius*headProtectRadius;
     }
     const armSurfaceComponent=!isHeadRegion&&component!=null&&component>=0&&armSurfaceComponents?.[component]===1;
-    const armSurfaceSide=px-modelCenter.x>=0?'Left':'Right';
+    const armSurfaceSide=sideNameForX(px,modelCenter.x)||'Left';
     const outerArmSide=Math.abs(px-modelCenter.x)>=Math.max(modelExtent.x*0.08,rootSize*0.025);
     const localSleeveHeight=py>=hipY-modelExtent.y*0.015&&py<=armFreeHeadY;
     let surfaceArmDistance=Infinity,surfaceCoreDistance=Infinity;
@@ -465,11 +476,11 @@ async function generateMeshWeights(entry,bonesByName,rootSize){
     }
     const coreWins=closestArmDistance>closestCoreDistance+lowerBodyCoreMargin;
     const lowerBodyVertex=py<hipY+modelExtent.y*0.04;
-    const hemSide=closestArmSegment?.name.startsWith('Left')?1:-1;
+    const hemSide=closestArmSegment?sideSignForName(closestArmSegment.name.startsWith('Left')?'Left':'Right',modelCenter.x):-1;
     const hemArmMinY=armMinYBySide.get(hemSide===1?'Left':'Right');
     const localHangingSleeveBand=(px-modelCenter.x)*hemSide>=Math.max(rootSize*0.045,modelExtent.x*0.09)
       &&py<hemArmMinY-modelExtent.y*0.025&&py>=hipY-modelExtent.y*0.17;
-    const expectedArmSide=px-modelCenter.x>=0?'Left':'Right';
+    const expectedArmSide=sideNameForX(px,modelCenter.x)||'Left';
     const localSleeveNearArm=closestArmSegment?.name.startsWith(expectedArmSide)
       &&Math.abs(px-modelCenter.x)>=Math.max(modelExtent.x*0.08,rootSize*0.025)
       &&py>=hipY-modelExtent.y*0.015&&py<=armFreeHeadY
@@ -488,7 +499,7 @@ async function generateMeshWeights(entry,bonesByName,rootSize){
     const underarmSleeveNearArm=closestArmSegment
       &&/^(Left|Right)(Shoulder|UpperArm)$/.test(closestArmSegment.name)
       &&(closestArmSegment.name.endsWith('Shoulder')?closestArmT>0.15:closestArmT<0.48)
-      &&(px-modelCenter.x)*(closestArmSegment.name.startsWith('Left')?1:-1)<Math.max(rootSize*0.045,modelExtent.x*0.09)
+      &&(px-modelCenter.x)*sideSignForName(closestArmSegment.name.startsWith('Left')?'Left':'Right',modelCenter.x)<Math.max(rootSize*0.045,modelExtent.x*0.09)
       &&closestArmDistance<=Math.max(rootSize*0.22,modelExtent.y*0.105)
       &&closestArmDistance<=closestCoreDistance+Math.max(rootSize*0.11,modelExtent.y*0.025);
     const legOwnsLowerSurface=lowerBodyVertex&&closestLegDistance+Math.max(rootSize*0.045,modelExtent.y*0.035)<closestArmDistance;
@@ -522,7 +533,7 @@ async function generateMeshWeights(entry,bonesByName,rootSize){
       }
     }
     for(const sideName of ['Left','Right']){
-      const side=sideName==='Left'?1:-1,shoulder=shoulderSegments.get(`${sideName}Shoulder`),upperArm=upperArmSegments.get(`${sideName}UpperArm`);
+      const side=sideSignForName(sideName,modelCenter.x),shoulder=shoulderSegments.get(`${sideName}Shoulder`),upperArm=upperArmSegments.get(`${sideName}UpperArm`);
       if(!shoulder||!upperArm)continue;
       const shoulderLateral=Math.abs(shoulder.bx-modelCenter.x);
       if((px-modelCenter.x)*side<shoulderLateral*0.72)continue;

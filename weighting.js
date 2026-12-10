@@ -295,7 +295,10 @@ async function generateMeshWeights(entry,bonesByName,rootSize){
   const armFreeHeadY=Math.max(modelBounds.min.y+modelExtent.y*0.76,headBoneY-rootSize*0.16);
   const headSegment=segmentData.find(segment=>segment.name==='head');
   const headProtectRadius=Math.max(rootSize*0.12,headSegment?Math.sqrt(headSegment.lengthSq)*0.8:0);
-  const shoulderHeadGuardRadius=Math.max(rootSize*0.18,modelExtent.y*0.15);
+  // Only exempt the actual shoulder socket from the coarse high-y head guard.
+  // A broad sphere here also exempted the side torso and let it inherit arm
+  // weights when the arm was raised.
+  const shoulderHeadGuardRadius=Math.max(rootSize*0.10,modelExtent.y*0.085);
   const footHorizontalRadius=Math.max(rootSize*0.08,Math.max(modelExtent.x,modelExtent.z)*0.28);
   const sigma=Math.max(rootSize*0.025,1e-5),maxGap=rootSize*0.02;
   let dense=new Float32Array(count*boneCount);
@@ -456,7 +459,7 @@ async function generateMeshWeights(entry,bonesByName,rootSize){
   }
   // Reapply a compact shoulder patch after surface smoothing so the shoulder
   // seam cannot be averaged back into the chest weights.
-  const shoulderPatchRadius=Math.max(rootSize*0.18,modelExtent.y*0.15);
+  const shoulderPatchRadius=Math.max(rootSize*0.16,modelExtent.y*0.13);
   const armBoneIndices=new Set(BONE_DEFS.map((bone,index)=>/^(Left|Right)(Shoulder|UpperArm|Elbow|Wrist)$/.test(bone.name)?index:-1).filter(index=>index>=0));
   const lowerBodyArmClearance=Math.max(rootSize*0.055,modelExtent.y*0.05);
   const lowerBodyCoreMargin=Math.max(rootSize*0.025,modelExtent.y*0.02);
@@ -542,9 +545,14 @@ async function generateMeshWeights(entry,bonesByName,rootSize){
       const side=sideSignForName(sideName,modelCenter.x),shoulder=shoulderSegments.get(`${sideName}Shoulder`),upperArm=upperArmSegments.get(`${sideName}UpperArm`);
       if(!shoulder||!upperArm)continue;
       const shoulderLateral=Math.abs(shoulder.bx-modelCenter.x);
-      if((px-modelCenter.x)*side<shoulderLateral*0.72)continue;
+      // Keep the added shoulder influence on the outer shoulder/deltoid. The
+      // inner side is the torso flank and must stay on the core chain.
+      if((px-modelCenter.x)*side<shoulderLateral*0.86)continue;
       const distance=Math.hypot(px-shoulder.bx,py-shoulder.by,pz-shoulder.bz);
       if(distance>=shoulderPatchRadius)continue;
+      if(!closestArmSegment||!closestArmSegment.name.startsWith(sideName))continue;
+      const shoulderCoreMargin=Math.max(rootSize*0.065,modelExtent.y*0.035);
+      if(closestArmDistance>closestCoreDistance+shoulderCoreMargin)continue;
       const headJoint=BONE_DEFS.find(bone=>bone.name==='head')?.position;
       if(headJoint&&Math.hypot(px-headJoint.x,py-headJoint.y,pz-headJoint.z)<=Math.max(modelExtent.y*0.15,rootSize*0.10))continue;
       // The shoulder patch is anchored to the placed joint itself. Do not
@@ -683,7 +691,7 @@ function unifyAdjacentMeshSeamWeights(entries,boneCount,rootSize){
   // Use the placed shoulder span as a rough body-width guide. The previous
   // narrow center strip missed the actual side abdomen on broad or stylized
   // models, allowing arm and leg weights to survive there.
-  const flankHalfWidth=Math.min(extent.x*0.31,Math.max(height*0.13,shoulderHalfWidth*0.90));
+  const flankHalfWidth=Math.min(extent.x*0.31,Math.max(height*0.11,shoulderHalfWidth*0.82));
   const closestFlankCore=(x,y,z)=>{
     let nearest=indexByName.get('supine')??indexByName.get('hip')??0,best=Infinity;
     for(const index of flankCoreIndices){
@@ -715,7 +723,7 @@ function unifyAdjacentMeshSeamWeights(entries,boneCount,rootSize){
         if(distance<shoulderDistance){shoulderDistance=distance;shoulderSide=sideName;}
       }
       const shoulderRootZone=shoulderSide!=null
-        &&shoulderDistance<=Math.max(height*0.15,rootSize*0.18);
+        &&shoulderDistance<=Math.max(height*0.085,rootSize*0.10);
       // After diffusion and seam averaging, keep the side of the abdomen on
       // the waist/spine/chest chain. Nearby arm and leg chains were otherwise
       // able to leak into flank vertices through coincident garment seams.

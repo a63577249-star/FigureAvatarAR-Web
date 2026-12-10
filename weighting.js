@@ -295,6 +295,7 @@ async function generateMeshWeights(entry,bonesByName,rootSize){
   const armFreeHeadY=Math.max(modelBounds.min.y+modelExtent.y*0.76,headBoneY-rootSize*0.16);
   const headSegment=segmentData.find(segment=>segment.name==='head');
   const headProtectRadius=Math.max(rootSize*0.12,headSegment?Math.sqrt(headSegment.lengthSq)*0.8:0);
+  const shoulderHeadGuardRadius=Math.max(rootSize*0.18,modelExtent.y*0.15);
   const footHorizontalRadius=Math.max(rootSize*0.08,Math.max(modelExtent.x,modelExtent.z)*0.28);
   const sigma=Math.max(rootSize*0.025,1e-5),maxGap=rootSize*0.02;
   let dense=new Float32Array(count*boneCount);
@@ -305,8 +306,13 @@ async function generateMeshWeights(entry,bonesByName,rootSize){
     if(v>0&&v%4096===0){setStatus(`ウェイトを計算しています… ${Math.floor(v/count*100)}%`);await new Promise(resolve=>requestAnimationFrame(resolve));}
     const px=rootVertices[v*3],py=rootVertices[v*3+1],pz=rootVertices[v*3+2];
     const component=diffusionGraph?.componentIds?.[v];
-    let isHeadRegion=py>=armFreeHeadY;
-    if(!isHeadRegion&&headSegment){
+    let nearShoulderRoot=false;
+    for(const segment of shoulderSegments.values()){
+      const dx=px-segment.bx,dy=py-segment.by,dz=pz-segment.bz;
+      if(dx*dx+dy*dy+dz*dz<=shoulderHeadGuardRadius*shoulderHeadGuardRadius){nearShoulderRoot=true;break;}
+    }
+    let isHeadRegion=py>=armFreeHeadY&&!nearShoulderRoot;
+    if(!isHeadRegion&&!nearShoulderRoot&&headSegment){
       const hx=px-headSegment.ax,hy=py-headSegment.ay,hz=pz-headSegment.az;
       const ht=headSegment.lengthSq>1e-12?THREE.MathUtils.clamp((hx*headSegment.abx+hy*headSegment.aby+hz*headSegment.abz)/headSegment.lengthSq,0,1):0;
       const hdx=px-(headSegment.ax+headSegment.abx*ht),hdy=py-(headSegment.ay+headSegment.aby*ht),hdz=pz-(headSegment.az+headSegment.abz*ht);
@@ -450,7 +456,7 @@ async function generateMeshWeights(entry,bonesByName,rootSize){
   }
   // Reapply a compact shoulder patch after surface smoothing so the shoulder
   // seam cannot be averaged back into the chest weights.
-  const shoulderPatchRadius=Math.max(rootSize*0.11,modelExtent.y*0.11);
+  const shoulderPatchRadius=Math.max(rootSize*0.18,modelExtent.y*0.15);
   const armBoneIndices=new Set(BONE_DEFS.map((bone,index)=>/^(Left|Right)(Shoulder|UpperArm|Elbow|Wrist)$/.test(bone.name)?index:-1).filter(index=>index>=0));
   const lowerBodyArmClearance=Math.max(rootSize*0.055,modelExtent.y*0.05);
   const lowerBodyCoreMargin=Math.max(rootSize*0.025,modelExtent.y*0.02);
@@ -537,14 +543,15 @@ async function generateMeshWeights(entry,bonesByName,rootSize){
       if(!shoulder||!upperArm)continue;
       const shoulderLateral=Math.abs(shoulder.bx-modelCenter.x);
       if((px-modelCenter.x)*side<shoulderLateral*0.72)continue;
-      if(py>=armFreeHeadY)continue;
       const distance=Math.hypot(px-shoulder.bx,py-shoulder.by,pz-shoulder.bz);
       if(distance>=shoulderPatchRadius)continue;
+      const headJoint=BONE_DEFS.find(bone=>bone.name==='head')?.position;
+      if(headJoint&&Math.hypot(px-headJoint.x,py-headJoint.y,pz-headJoint.z)<=Math.max(modelExtent.y*0.15,rootSize*0.10))continue;
       // The shoulder patch is anchored to the placed joint itself. Do not
       // reject it merely because the chest segment is geometrically closer;
       // that comparison was suppressing the shoulder on one side of posed or
       // asymmetric models.
-      const blend=0.5*(1-distance/shoulderPatchRadius)**1.35,shoulderBone=shoulder.b,upperArmBone=upperArm.b;
+      const blend=0.68*(1-distance/shoulderPatchRadius)**1.2,shoulderBone=shoulder.b,upperArmBone=upperArm.b;
       for(let b=0;b<boneCount;b++)dense[offset+b]*=(1-blend);
       dense[offset+shoulderBone]+=blend*0.62;
       dense[offset+upperArmBone]+=blend*0.38;
@@ -708,8 +715,7 @@ function unifyAdjacentMeshSeamWeights(entries,boneCount,rootSize){
         if(distance<shoulderDistance){shoulderDistance=distance;shoulderSide=sideName;}
       }
       const shoulderRootZone=shoulderSide!=null
-        &&shoulderDistance<=Math.max(height*0.13,rootSize*0.12)
-        &&y<bounds.min.y+height*0.82;
+        &&shoulderDistance<=Math.max(height*0.15,rootSize*0.18);
       // After diffusion and seam averaging, keep the side of the abdomen on
       // the waist/spine/chest chain. Nearby arm and leg chains were otherwise
       // able to leak into flank vertices through coincident garment seams.
@@ -732,7 +738,8 @@ function unifyAdjacentMeshSeamWeights(entries,boneCount,rootSize){
       const headDistance=headBone?Math.hypot(x-headBone.position.x,y-headBone.position.y,z-headBone.position.z):Infinity;
       const headZone=(y>=bounds.min.y+height*0.70||headDistance<=height*0.24)
         &&headDistance<=armDistance+height*0.20
-        &&headDistance<=height*0.38;
+        &&headDistance<=height*0.38
+        &&!shoulderRootZone;
       const torsoOwns=coreDistance+height*0.045<armDistance;
       const legOwns=y<hipY+height*0.07&&legDistance+height*0.045<armDistance;
       if(!headZone&&!torsoOwns&&!legOwns)continue;

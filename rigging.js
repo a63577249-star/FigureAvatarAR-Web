@@ -6,7 +6,7 @@ import { MTLLoader } from 'three/addons/loaders/MTLLoader.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { createAiSkeletonTools } from './ai-skeleton.js?v=ai-upperarm-outward-20261208';
-import { createWeightingTools } from './weighting.js?v=shoulder-outside-flank-20261210';
+import { createWeightingTools } from './weighting.js?v=arm-backside-flank-separation-20261210';
 
 const BONE_DEFS = [
   ['hip','腰',null], ['supine','胴の付け根','hip'], ['chest','胸','supine'],
@@ -968,22 +968,20 @@ function classifyArmSurfaceComponents(graph,segments,positions,bounds,rootSize){
     const component=graph.componentIds[vertex],px=positions[vertex*3],py=positions[vertex*3+1],pz=positions[vertex*3+2];
     vertexCounts[component]++;
     minY[component]=Math.min(minY[component],py);maxY[component]=Math.max(maxY[component],py);
-    if(Math.abs(px-center.x)<Math.max(extent.x*0.08,rootSize*0.025)
-      ||py<bounds.min.y+extent.y*0.34||py>bounds.min.y+extent.y*0.92)continue;
+    if(py<bounds.min.y+extent.y*0.30||py>bounds.min.y+extent.y*0.98)continue;
     let nearestArm=Infinity,nearestCore=Infinity;
     for(const segment of armSegments)nearestArm=Math.min(nearestArm,distanceToSegment(px,py,pz,segment));
     for(const segment of coreSegments)nearestCore=Math.min(nearestCore,distanceToSegment(px,py,pz,segment));
-    if(nearestArm<=rootSize*0.42&&nearestArm<=nearestCore+rootSize*0.08)armSurfaceCounts[component]++;
+    if(nearestArm<=rootSize*0.34&&nearestArm<=nearestCore+rootSize*0.045)armSurfaceCounts[component]++;
   }
   for(let component=0;component<graph.componentCenters.length;component++){
     const componentCenter=graph.componentCenters[component];
-    const lateral=Math.abs(componentCenter.x-center.x);
     const verticalOverlap=maxY[component]>=bounds.min.y+extent.y*0.36&&minY[component]<=bounds.min.y+extent.y*0.9;
-    if(lateral<Math.max(extent.x*0.08,rootSize*0.025)||componentCenter.y<bounds.min.y+extent.y*0.40||!verticalOverlap)continue;
+    if(componentCenter.y<bounds.min.y+extent.y*0.36||!verticalOverlap)continue;
     let centerArmDistance=Infinity,centerCoreDistance=Infinity;
     for(const segment of armSegments)centerArmDistance=Math.min(centerArmDistance,distanceToSegment(componentCenter.x,componentCenter.y,componentCenter.z,segment));
     for(const segment of coreSegments)centerCoreDistance=Math.min(centerCoreDistance,distanceToSegment(componentCenter.x,componentCenter.y,componentCenter.z,segment));
-    const centerNearArm=centerArmDistance<=rootSize*0.30&&centerArmDistance<=centerCoreDistance+rootSize*0.04;
+    const centerNearArm=centerArmDistance<=rootSize*0.24&&centerArmDistance<=centerCoreDistance+rootSize*0.025;
     const armSurfaceRatio=armSurfaceCounts[component]/Math.max(1,vertexCounts[component]);
     const separateSurface=vertexCounts[component]<graph.componentIds.length*0.42;
     if(centerNearArm||separateSurface&&armSurfaceRatio>=0.18)flags[component]=1;

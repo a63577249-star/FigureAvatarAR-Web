@@ -35,7 +35,7 @@ async function extendArmWeightsOverSurface(dense,allowedInfluences,graph,armSurf
   if(!armBones.size)return;
   const bounds=modelLocalBounds(),center=bounds.getCenter(new THREE.Vector3()),extent=bounds.getSize(new THREE.Vector3());
   const headSegment=segments.find(segment=>segment.name==='head');
-  const headGuardRadius=Math.max(rootSize*0.15,headSegment?Math.sqrt(headSegment.lengthSq)*0.85:0);
+  const headGuardRadius=Math.max(rootSize*0.09,headSegment?Math.sqrt(headSegment.lengthSq)*0.65:0);
   const hipY=BONE_DEFS.find(bone=>bone.name==='hip')?.position?.y??bounds.min.y+extent.y*0.46;
   const armCorridors=new Map();
   for(const sideName of ['Left','Right']){
@@ -51,15 +51,14 @@ async function extendArmWeightsOverSurface(dense,allowedInfluences,graph,armSurf
     const verticalPaddingUp=Math.max(rootSize*0.07,extent.y*0.035);
     const lateralLimit=Math.max(rootSize*0.045,extent.x*0.09);
     const seedRadius=Math.max(rootSize*0.17,extent.y*0.095);
-    const shoulderSeedRadius=Math.max(rootSize*0.25,extent.y*0.14);
+      const shoulderSeedRadius=Math.max(rootSize*0.20,extent.y*0.12);
     const corridorRadius=Math.max(rootSize*0.22,extent.y*0.12);
     const mask=new Uint8Array(count);
     for(let vertex=0;vertex<count;vertex++){
       if(vertex>0&&vertex%16384===0){setStatus(`袖の近傍頂点を調べています… ${sideName}`);await new Promise(resolve=>requestAnimationFrame(resolve));}
       const x=rootVertices[vertex*3],y=rootVertices[vertex*3+1],z=rootVertices[vertex*3+2];
       const component=graph?.componentIds?.[vertex];
-      const isSleeveComponent=component!=null&&component>=0&&armSurfaceComponents?.[component]===1
-        &&(x-center.x)*side>=0;
+      const isSleeveComponent=component!=null&&component>=0&&armSurfaceComponents?.[component]===1;
       const lowerBodyVertex=y<hipY+extent.y*0.04;
       const outsideTorsoSide=(x-center.x)*side>=lateralLimit;
       const hangingSleeveBand=outsideTorsoSide&&y<armMinY-extent.y*0.025&&y>=hipY-extent.y*0.17;
@@ -68,7 +67,6 @@ async function extendArmWeightsOverSurface(dense,allowedInfluences,graph,armSurf
       // Kimono-like sleeves can hang well below the elbow when the arm is
       // raised. Extend the corridor downward more than upward so the hanging
       // hem follows the connected sleeve without reaching hats or hair.
-      const insideMedialBand=(x-center.x)*side<lateralLimit;
       if(y<armMinY-allowedDown||y>armMaxY+verticalPaddingUp)continue;
       if(headSegment){
         const dx=x-headSegment.ax,dy=y-headSegment.ay,dz=z-headSegment.az;
@@ -105,7 +103,6 @@ async function extendArmWeightsOverSurface(dense,allowedInfluences,graph,armSurf
       const nearArmRoot=/^(Left|Right)(Shoulder|UpperArm)$/.test(nearestSegment.name)
         &&(nearestSegment.name.endsWith('Shoulder')?nearestT>0.2:nearestT<0.38)
         &&nearest<=Math.max(rootSize*0.16,extent.y*0.075);
-      if(insideMedialBand&&!nearArmRoot)continue;
       const lowerSleeveCandidate=(lowerBodyVertex||hangingSleeveBand)
         &&(isSleeveComponent||hangingSleeveBand)
         &&nearest<=nearestCore+Math.max(rootSize*0.16,extent.y*0.035)
@@ -139,7 +136,7 @@ async function extendArmWeightsOverSurface(dense,allowedInfluences,graph,armSurf
       // Seed a narrow band of the sleeve even when it belongs to the same
       // connected mesh component as the torso. Require the arm chain to be at
       // least as close as the core, so hats and bodice surfaces stay untouched.
-      const coreClearance=Math.max(rootSize*(shoulderRootSeed?0.12:lowerSleeveCandidate?0.16:0.025),
+      const coreClearance=Math.max(rootSize*(shoulderRootSeed?0.055:lowerSleeveCandidate?0.16:0.025),
         lowerSleeveCandidate?extent.y*0.035:0,
         underarmSleeveCandidate?Math.max(rootSize*0.11,extent.y*0.025):0);
       if(nearest<=nearestCore+coreClearance){
@@ -294,7 +291,7 @@ async function generateMeshWeights(entry,bonesByName,rootSize){
   const headBoneY=BONE_DEFS.find(bone=>bone.name==='head')?.position?.y??modelBounds.max.y;
   const armFreeHeadY=Math.max(modelBounds.min.y+modelExtent.y*0.76,headBoneY-rootSize*0.16);
   const headSegment=segmentData.find(segment=>segment.name==='head');
-  const headProtectRadius=Math.max(rootSize*0.12,headSegment?Math.sqrt(headSegment.lengthSq)*0.8:0);
+  const headProtectRadius=Math.max(rootSize*0.08,headSegment?Math.sqrt(headSegment.lengthSq)*0.55:0);
   // Only exempt the actual shoulder socket from the coarse high-y head guard.
   // A broad sphere here also exempted the side torso and let it inherit arm
   // weights when the arm was raised.
@@ -314,7 +311,7 @@ async function generateMeshWeights(entry,bonesByName,rootSize){
       const dx=px-segment.bx,dy=py-segment.by,dz=pz-segment.bz;
       if(dx*dx+dy*dy+dz*dz<=shoulderHeadGuardRadius*shoulderHeadGuardRadius){nearShoulderRoot=true;break;}
     }
-    let isHeadRegion=py>=armFreeHeadY&&!nearShoulderRoot;
+    let isHeadRegion=false;
     if(!isHeadRegion&&!nearShoulderRoot&&headSegment){
       const hx=px-headSegment.ax,hy=py-headSegment.ay,hz=pz-headSegment.az;
       const ht=headSegment.lengthSq>1e-12?THREE.MathUtils.clamp((hx*headSegment.abx+hy*headSegment.aby+hz*headSegment.abz)/headSegment.lengthSq,0,1):0;
@@ -322,28 +319,21 @@ async function generateMeshWeights(entry,bonesByName,rootSize){
       isHeadRegion=hdx*hdx+hdy*hdy+hdz*hdz<=headProtectRadius*headProtectRadius;
     }
     const armSurfaceComponent=!isHeadRegion&&component!=null&&component>=0&&armSurfaceComponents?.[component]===1;
-    const armSurfaceSide=sideNameForX(px,modelCenter.x)||'Left';
-    const outerArmSide=Math.abs(px-modelCenter.x)>=Math.max(modelExtent.x*0.08,rootSize*0.025);
-    const localSleeveHeight=py>=hipY-modelExtent.y*0.015&&py<=armFreeHeadY;
+    let armSurfaceSide=sideNameForX(px,modelCenter.x)||'Left';
     let surfaceArmDistance=Infinity,surfaceCoreDistance=Infinity;
-    if(!isHeadRegion&&(armSurfaceComponent||outerArmSide&&localSleeveHeight)){
-      for(const segment of segmentData){
-        if(segment.isArmLimb&&segment.name.startsWith(armSurfaceSide)){
-          const dx=px-segment.ax,dy=py-segment.ay,dz=pz-segment.az;
-          const t=segment.lengthSq>1e-12?THREE.MathUtils.clamp((dx*segment.abx+dy*segment.aby+dz*segment.abz)/segment.lengthSq,0,1):0;
-          surfaceArmDistance=Math.min(surfaceArmDistance,Math.hypot(px-(segment.ax+segment.abx*t),py-(segment.ay+segment.aby*t),pz-(segment.az+segment.abz*t)));
-        }else if(segment.isCore&&!segment.isArmInfluence){
-          const dx=px-segment.ax,dy=py-segment.ay,dz=pz-segment.az;
-          const t=segment.lengthSq>1e-12?THREE.MathUtils.clamp((dx*segment.abx+dy*segment.aby+dz*segment.abz)/segment.lengthSq,0,1):0;
-          surfaceCoreDistance=Math.min(surfaceCoreDistance,Math.hypot(px-(segment.ax+segment.abx*t),py-(segment.ay+segment.aby*t),pz-(segment.az+segment.abz*t)));
-        }
-      }
+    for(const segment of segmentData){
+      const dx=px-segment.ax,dy=py-segment.ay,dz=pz-segment.az;
+      const t=segment.lengthSq>1e-12?THREE.MathUtils.clamp((dx*segment.abx+dy*segment.aby+dz*segment.abz)/segment.lengthSq,0,1):0;
+      const distance=Math.hypot(px-(segment.ax+segment.abx*t),py-(segment.ay+segment.aby*t),pz-(segment.az+segment.abz*t));
+      if(segment.isArmLimb&&distance<surfaceArmDistance){
+        surfaceArmDistance=distance;armSurfaceSide=segment.name.startsWith('Left')?'Left':'Right';
+      }else if(segment.isCore&&!segment.isArmInfluence)surfaceCoreDistance=Math.min(surfaceCoreDistance,distance);
     }
-    const armSurface=armSurfaceComponent&&surfaceArmDistance<=Math.max(rootSize*0.64,modelExtent.y*0.38)
-      &&surfaceArmDistance<=surfaceCoreDistance+Math.max(rootSize*0.16,modelExtent.y*0.035);
-    const localSleeveSurface=!isHeadRegion&&outerArmSide&&localSleeveHeight
-      &&surfaceArmDistance<=Math.max(rootSize*0.64,modelExtent.y*0.38)
-      &&surfaceArmDistance<=surfaceCoreDistance+Math.max(rootSize*0.16,modelExtent.y*0.035);
+    const armSurface=armSurfaceComponent&&surfaceArmDistance<=Math.max(rootSize*0.46,modelExtent.y*0.24)
+      &&surfaceArmDistance<=surfaceCoreDistance+Math.max(rootSize*0.07,modelExtent.y*0.03);
+    const localSleeveSurface=!isHeadRegion
+      &&surfaceArmDistance<=Math.max(rootSize*0.24,modelExtent.y*0.14)
+      &&surfaceArmDistance<=surfaceCoreDistance+Math.max(rootSize*0.035,modelExtent.y*0.02);
     const armSurfaceForWeights=armSurface||localSleeveSurface;
     let primaryIndex=-1,primaryT=0,nearestDistance=Infinity;
     let coreIndex=-1,coreT=0,coreDistance=Infinity;
@@ -520,7 +510,7 @@ async function generateMeshWeights(entry,bonesByName,rootSize){
       const hx=px-headSegment.ax,hy=py-headSegment.ay,hz=pz-headSegment.az;
       const ht=headSegment.lengthSq>1e-12?THREE.MathUtils.clamp((hx*headSegment.abx+hy*headSegment.aby+hz*headSegment.abz)/headSegment.lengthSq,0,1):0;
       const headDistance=Math.hypot(px-(headSegment.ax+headSegment.abx*ht),py-(headSegment.ay+headSegment.aby*ht),pz-(headSegment.az+headSegment.abz*ht));
-      if((py>=armFreeHeadY||headDistance<=headProtectRadius)&&headDistance<Math.max(rootSize*0.42,modelExtent.y*0.28)){
+      if(headDistance<=headProtectRadius&&headDistance<Math.max(rootSize*0.22,modelExtent.y*0.18)){
         let nearestArm=Infinity;
         for(const segment of segmentData)if(segment.isArmInfluence){
           const dx=px-segment.ax,dy=py-segment.ay,dz=pz-segment.az;
@@ -554,7 +544,7 @@ async function generateMeshWeights(entry,bonesByName,rootSize){
       const shoulderCoreMargin=Math.max(rootSize*0.065,modelExtent.y*0.035);
       if(closestArmDistance>closestCoreDistance+shoulderCoreMargin)continue;
       const headJoint=BONE_DEFS.find(bone=>bone.name==='head')?.position;
-      if(headJoint&&Math.hypot(px-headJoint.x,py-headJoint.y,pz-headJoint.z)<=Math.max(modelExtent.y*0.15,rootSize*0.10))continue;
+      if(headJoint&&Math.hypot(px-headJoint.x,py-headJoint.y,pz-headJoint.z)<=Math.max(modelExtent.y*0.12,rootSize*0.08))continue;
       // The shoulder patch is anchored to the placed joint itself. Do not
       // reject it merely because the chest segment is geometrically closer;
       // that comparison was suppressing the shoulder on one side of posed or
@@ -744,9 +734,8 @@ function unifyAdjacentMeshSeamWeights(entries,boneCount,rootSize){
       }
       const armDistance=distanceToLinks(x,y,z,armLinks),coreDistance=distanceToLinks(x,y,z,coreLinks),legDistance=distanceToLinks(x,y,z,legLinks);
       const headDistance=headBone?Math.hypot(x-headBone.position.x,y-headBone.position.y,z-headBone.position.z):Infinity;
-      const headZone=(y>=bounds.min.y+height*0.70||headDistance<=height*0.24)
-        &&headDistance<=armDistance+height*0.20
-        &&headDistance<=height*0.38
+      const headZone=headDistance<=Math.max(height*0.16,rootSize*0.10)
+        &&headDistance<=armDistance+height*0.025
         &&!shoulderRootZone;
       const torsoOwns=coreDistance+height*0.045<armDistance;
       const legOwns=y<hipY+height*0.07&&legDistance+height*0.045<armDistance;

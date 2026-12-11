@@ -666,6 +666,7 @@ function unifyAdjacentMeshSeamWeights(entries,boneCount,rootSize){
   // shoulder joint. The chest-to-shoulder bridge crosses the side torso and
   // must not make flank vertices look arm-owned.
   const armBodyLinks=armLinks.filter(link=>!/Shoulder$/.test(link.name));
+  const armBodyLinksBySide=new Map(['Left','Right'].map(side=>[side,armBodyLinks.filter(link=>link.name.startsWith(side))]));
   const coreLinks=links.filter(link=>['supine','chest','neck'].includes(link.name));
   const legLinks=links.filter(link=>/^(Left|Right)(UpperLeg|Knee|Ankle)$/.test(link.name));
   const headBone=BONE_DEFS.find(bone=>bone.name==='head'),hipY=BONE_DEFS.find(bone=>bone.name==='hip')?.position?.y??bounds.min.y+height*0.46;
@@ -703,12 +704,54 @@ function unifyAdjacentMeshSeamWeights(entries,boneCount,rootSize){
     }
     return best;
   };
+  const shoulderWeightInfo=new Map();
+  for(const side of ['Left','Right']){
+    const shoulderIndex=indexByName.get(`${side}Shoulder`),upperArmIndex=indexByName.get(`${side}UpperArm`),chestIndex=indexByName.get('chest');
+    const shoulder=BONE_DEFS[shoulderIndex];
+    if(shoulderIndex!=null&&upperArmIndex!=null&&shoulder?.position)shoulderWeightInfo.set(shoulderIndex,{side,position:shoulder.position,upperArmIndex,chestIndex});
+  }
+  const closestArmSide=(x,y,z)=>{
+    let left=Infinity,right=Infinity;
+    for(const link of armBodyLinks){
+      const dx=link.b.x-link.a.x,dy=link.b.y-link.a.y,dz=link.b.z-link.a.z,lengthSq=dx*dx+dy*dy+dz*dz;
+      const t=lengthSq>1e-12?THREE.MathUtils.clamp(((x-link.a.x)*dx+(y-link.a.y)*dy+(z-link.a.z)*dz)/lengthSq,0,1):0;
+      const distance=Math.hypot(x-(link.a.x+dx*t),y-(link.a.y+dy*t),z-(link.a.z+dz*t));
+      if(link.name.startsWith('Left'))left=Math.min(left,distance);else right=Math.min(right,distance);
+    }
+    if(left+height*0.01<right)return {side:'Left',distance:left};
+    if(right+height*0.01<left)return {side:'Right',distance:right};
+    return {side:null,distance:Math.min(left,right)};
+  };
   for(const entry of entries){
     if(!entry.generated)continue;
     const geometry=entry.generated.geometry,index=geometry.getAttribute('skinIndex'),weight=geometry.getAttribute('skinWeight'),positions=entry.rootPositions;
     for(let vertex=0;vertex<positions.length/3;vertex++){
       if(protectedVertices.get(entry)?.has(vertex))continue;
       const x=positions[vertex*3],y=positions[vertex*3+1],z=positions[vertex*3+2];
+      let armSideInfo=null;
+      for(let slot=0;slot<4;slot++){
+        const at=vertex*4+slot,info=shoulderWeightInfo.get(index.array[at]);
+        if(!info||weight.array[at]<=1e-7)continue;
+        const dx=x-info.position.x,dy=y-info.position.y,dz=z-info.position.z;
+        const socketRadius=Math.max(height*0.045,rootSize*0.07);
+        const lateral=(x-center.x)*Math.sign(info.position.x-center.x);
+        const socketLateral=Math.max(extent.x*0.02,Math.abs(info.position.x-center.x)*0.48);
+        if(dx*dx+dy*dy+dz*dz<=socketRadius*socketRadius&&lateral>=socketLateral)continue;
+        armSideInfo??=closestArmSide(x,y,z);
+        const ownArmDistance=distanceToLinks(x,y,z,armBodyLinksBySide.get(info.side));
+        const localCoreDistance=distanceToLinks(x,y,z,coreLinks),armCoreMargin=height*0.018;
+        const owner=armSideInfo.side&&armSideInfo.distance<=Math.max(height*0.20,rootSize*0.30)
+          &&armSideInfo.distance<=localCoreDistance+armCoreMargin?armSideInfo.side:null;
+        if(owner){
+          const targetIndex=indexByName.get(`${owner}UpperArm`);
+          if(targetIndex!=null)index.array[at]=targetIndex;
+        }else if(ownArmDistance<=Math.max(height*0.10,rootSize*0.15)
+          &&ownArmDistance<=localCoreDistance+armCoreMargin&&info.upperArmIndex!=null){
+          index.array[at]=info.upperArmIndex;
+        }else if(info.chestIndex!=null){
+          index.array[at]=info.chestIndex;
+        }
+      }
       let shoulderSide=null,shoulderDistance=Infinity;
       for(const sideName of ['Left','Right']){
         const shoulder=BONE_DEFS[indexByName.get(`${sideName}Shoulder`)];

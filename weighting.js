@@ -719,12 +719,7 @@ function unifyAdjacentMeshSeamWeights(entries,boneCount,rootSize){
         const distance=Math.hypot(x-shoulder.position.x,y-shoulder.position.y,z-shoulder.position.z);
         if(distance<shoulderDistance){shoulderDistance=distance;shoulderSide=sideName;}
       }
-      const shoulderBone=shoulderSide?BONE_DEFS[indexByName.get(`${shoulderSide}Shoulder`)]:null;
-      const shoulderOutward=Math.sign((shoulderBone?.position?.x??center.x)-center.x);
-      const shoulderLateral=(x-center.x)*shoulderOutward;
       const shoulderRootZone=shoulderSide!=null
-        &&shoulderOutward!==0
-        &&shoulderLateral>=Math.max(extent.x*0.035,Math.abs(shoulderBone.position.x-center.x)*0.7)
         &&shoulderDistance<=Math.max(height*0.055,rootSize*0.085);
       // After diffusion and seam averaging, keep the side of the abdomen on
       // the waist/spine/chest chain. Nearby arm and leg chains were otherwise

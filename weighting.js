@@ -663,12 +663,14 @@ function unifyAdjacentMeshSeamWeights(entries,boneCount,rootSize){
   const bounds=modelLocalBounds(),extent=bounds.getSize(new THREE.Vector3()),center=bounds.getCenter(new THREE.Vector3()),height=Math.max(extent.y,1e-6);
   const indexByName=new Map(BONE_DEFS.map((bone,index)=>[bone.name,index]));
   const armIndices=new Set(BONE_DEFS.map((bone,index)=>/^(Left|Right)(Shoulder|UpperArm|Elbow|Wrist)$/.test(bone.name)?index:-1).filter(index=>index>=0));
-  const links=BONE_DEFS.filter(bone=>bone.parent&&indexByName.has(bone.parent)).map(bone=>({name:bone.name,a:BONE_DEFS[indexByName.get(bone.parent)].position,b:bone.position}));
+  const links=BONE_DEFS.filter(bone=>bone.parent&&indexByName.has(bone.parent)).map(bone=>({name:bone.name,a:BONE_DEFS[indexByName.get(bone.parent)].position,b:bone.position,aIndex:indexByName.get(bone.parent),bIndex:indexByName.get(bone.name)}));
   const armLinks=links.filter(link=>/^(Left|Right)(Shoulder|UpperArm|Elbow|Wrist)$/.test(link.name));
   // For torso ownership, compare against the movable arm chain after the
   // shoulder joint. The chest-to-shoulder bridge crosses the side torso and
   // must not make flank vertices look arm-owned.
   const armBodyLinks=armLinks.filter(link=>!/Shoulder$/.test(link.name));
+  const armBodyLinksBySide=new Map(['Left','Right'].map(side=>[side,armBodyLinks.filter(link=>link.name.startsWith(side))]));
+  const armIndicesBySide=new Map(['Left','Right'].map(side=>[side,new Set(BONE_DEFS.map((bone,index)=>new RegExp(`^${side}(Shoulder|UpperArm|Elbow|Wrist)$`).test(bone.name)?index:-1).filter(index=>index>=0))]));
   const coreLinks=links.filter(link=>['supine','chest','neck'].includes(link.name));
   const legLinks=links.filter(link=>/^(Left|Right)(UpperLeg|Knee|Ankle)$/.test(link.name));
   const headBone=BONE_DEFS.find(bone=>bone.name==='head'),hipY=BONE_DEFS.find(bone=>bone.name==='hip')?.position?.y??bounds.min.y+height*0.46;
@@ -706,6 +708,16 @@ function unifyAdjacentMeshSeamWeights(entries,boneCount,rootSize){
     }
     return best;
   };
+  const closestArmLink=(x,y,z,list)=>{
+    let best=Infinity,index=-1;
+    for(const link of list){
+      const dx=link.b.x-link.a.x,dy=link.b.y-link.a.y,dz=link.b.z-link.a.z,lengthSq=dx*dx+dy*dy+dz*dz;
+      const t=lengthSq>1e-12?THREE.MathUtils.clamp(((x-link.a.x)*dx+(y-link.a.y)*dy+(z-link.a.z)*dz)/lengthSq,0,1):0;
+      const distance=Math.hypot(x-(link.a.x+dx*t),y-(link.a.y+dy*t),z-(link.a.z+dz*t));
+      if(distance<best){best=distance;index=t<0.5?link.aIndex:link.bIndex;}
+    }
+    return {distance:best,index};
+  };
   for(const entry of entries){
     if(!entry.generated)continue;
     const geometry=entry.generated.geometry,index=geometry.getAttribute('skinIndex'),weight=geometry.getAttribute('skinWeight'),positions=entry.rootPositions;
@@ -721,6 +733,34 @@ function unifyAdjacentMeshSeamWeights(entries,boneCount,rootSize){
       }
       const shoulderRootZone=shoulderSide!=null
         &&shoulderDistance<=Math.max(height*0.055,rootSize*0.085);
+      const leftArm=closestArmLink(x,y,z,armBodyLinksBySide.get('Left'));
+      const rightArm=closestArmLink(x,y,z,armBodyLinksBySide.get('Right'));
+      const sideGap=Math.max(height*0.012,rootSize*0.012);
+      let armOwner=leftArm.distance+sideGap<rightArm.distance?'Left'
+        :rightArm.distance+sideGap<leftArm.distance?'Right':null;
+      if(!armOwner){
+        const leftShoulder=BONE_DEFS[indexByName.get('LeftShoulder')]?.position;
+        const rightShoulder=BONE_DEFS[indexByName.get('RightShoulder')]?.position;
+        const shoulderSpan=(leftShoulder?.x??0)-(rightShoulder?.x??0);
+        if(Math.abs(shoulderSpan)>1e-6){
+          const midX=((leftShoulder?.x??center.x)+(rightShoulder?.x??center.x))*0.5;
+          const lateral=(x-midX)*Math.sign(shoulderSpan);
+          const centerGap=Math.max(extent.x*0.012,height*0.008);
+          if(Math.abs(lateral)>centerGap)armOwner=lateral>0?'Left':'Right';
+        }
+      }
+      const armSideKeep=armOwner?armIndicesBySide.get(armOwner):new Set();
+      for(let slot=0;slot<4;slot++){
+        const at=vertex*4+slot,boneIndex=index.array[at];
+        if(armIndices.has(boneIndex)&&!armSideKeep.has(boneIndex))weight.array[at]=0;
+      }
+      let armSanitizedSum=0;
+      for(let slot=0;slot<4;slot++)armSanitizedSum+=weight.array[vertex*4+slot];
+      if(armSanitizedSum<=1e-8){
+        const nearestArmBone=armOwner==='Left'?leftArm.index:armOwner==='Right'?rightArm.index:-1;
+        const fallback=nearestArmBone>=0?nearestArmBone:closestFlankCore(x,y,z);
+        for(let slot=0;slot<4;slot++){index.array[vertex*4+slot]=slot===0?fallback:0;weight.array[vertex*4+slot]=slot===0?1:0;}
+      }
       // After diffusion and seam averaging, keep the side of the abdomen on
       // the waist/spine/chest chain. Nearby arm and leg chains were otherwise
       // able to leak into flank vertices through coincident garment seams.

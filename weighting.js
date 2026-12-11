@@ -245,6 +245,11 @@ async function generateMeshWeights(entry,bonesByName,rootSize){
   if(!segmentData.length)throw new Error('ボーン間のつながりを作れません。親子関係を確認してください。');
   const upperArmSegments=new Map(segmentData.filter(segment=>/^(Left|Right)UpperArm$/.test(segment.name)).map(segment=>[segment.name,segment]));
   const shoulderSegments=new Map(segmentData.filter(segment=>/^(Left|Right)Shoulder$/.test(segment.name)).map(segment=>[segment.name,segment]));
+  const segmentParameter=(segment,px,py,pz)=>{
+    if(/Shoulder$/.test(segment.name))return 1;
+    const dx=px-segment.ax,dy=py-segment.ay,dz=pz-segment.az;
+    return segment.lengthSq>1e-12?THREE.MathUtils.clamp((dx*segment.abx+dy*segment.aby+dz*segment.abz)/segment.lengthSq,0,1):0;
+  };
   const directSegmentAdj=segmentData.map((segment,index)=>segmentData.map((other,j)=>j!==index&&(segment.a===other.a||segment.a===other.b||segment.b===other.a||segment.b===other.b)?j:-1).filter(j=>j>=0));
   const influenceReach=segment=>{
     const length=Math.sqrt(segment.lengthSq);
@@ -255,27 +260,25 @@ async function generateMeshWeights(entry,bonesByName,rootSize){
   const shoulderSegmentApplies=(segment,px,py,pz)=>{
     if(!/Shoulder$/.test(segment.name))return true;
     const sideName=segment.name.startsWith('Left')?'Left':'Right',side=sideSignForName(sideName,modelCenter.x);
-    const shoulderLateral=Math.abs((segment.ax+segment.bx)*0.5-modelCenter.x);
     const shoulder=shoulderSegments.get(segment.name);
-    const shoulderPatchRadius=Math.max(rootSize*0.18,modelExtent.y*0.075);
+    const shoulderLateral=shoulder?Math.abs(shoulder.bx-modelCenter.x):Math.abs(segment.bx-modelCenter.x);
+    const shoulderPatchRadius=Math.max(rootSize*0.085,modelExtent.y*0.055);
     const dxShoulder=shoulder?px-shoulder.bx:Infinity,dyShoulder=shoulder?py-shoulder.by:Infinity,dzShoulder=shoulder?pz-shoulder.bz:Infinity;
     const nearShoulder=dxShoulder*dxShoulder+dyShoulder*dyShoulder+dzShoulder*dzShoulder<=shoulderPatchRadius*shoulderPatchRadius;
-    if(!nearShoulder&&(px-modelCenter.x)*side<Math.max(modelExtent.x*0.08,shoulderLateral*0.7))return false;
-    // Expand shoulder influence along the child upper-arm surface only. The
-    // chest-side region keeps the narrow original radius, so the torso does
-    // not inherit the added shoulder motion.
+    if((px-modelCenter.x)*side<Math.max(modelExtent.x*0.035,shoulderLateral*0.82))return false;
+    if(nearShoulder)return true;
+    // The shoulder segment runs from the chest across the torso. Its influence
+    // stops at the socket, with only a short reach down the proximal upper arm.
     const upperArm=upperArmSegments.get(`${sideName}UpperArm`);
     if(upperArm){
       const dx=px-upperArm.ax,dy=py-upperArm.ay,dz=pz-upperArm.az;
       const t=upperArm.lengthSq>1e-12?THREE.MathUtils.clamp((dx*upperArm.abx+dy*upperArm.aby+dz*upperArm.abz)/upperArm.lengthSq,0,1):0;
       const ox=px-(upperArm.ax+upperArm.abx*t),oy=py-(upperArm.ay+upperArm.aby*t),oz=pz-(upperArm.az+upperArm.abz*t);
-      const armSideReach=Math.max(rootSize*0.16,Math.sqrt(upperArm.lengthSq)*0.66);
-      if(ox*ox+oy*oy+oz*oz<=armSideReach*armSideReach)return true;
+      const armSideReach=Math.max(rootSize*0.055,Math.sqrt(upperArm.lengthSq)*0.24);
+      if(t<=0.42&&ox*ox+oy*oy+oz*oz<=armSideReach*armSideReach)return true;
     }
-    const dx=px-segment.ax,dy=py-segment.ay,dz=pz-segment.az;
-    const t=segment.lengthSq>1e-12?THREE.MathUtils.clamp((dx*segment.abx+dy*segment.aby+dz*segment.abz)/segment.lengthSq,0,1):0;
-    const ox=px-(segment.ax+segment.abx*t),oy=py-(segment.ay+segment.aby*t),oz=pz-(segment.az+segment.abz*t);
-    const reach=Math.max(rootSize*0.07,Math.sqrt(segment.lengthSq)*0.35);
+    const ox=px-segment.bx,oy=py-segment.by,oz=pz-segment.bz;
+    const reach=Math.max(rootSize*0.055,Math.sqrt(segment.lengthSq)*0.24);
     return ox*ox+oy*oy+oz*oz<=reach*reach;
   };
   // The surface graph now uses compact typed adjacency buffers, so phones can
@@ -346,7 +349,7 @@ async function generateMeshWeights(entry,bonesByName,rootSize){
       if(isHeadRegion&&seg.isArmInfluence)continue;
       if(!shoulderSegmentApplies(seg,px,py,pz))continue;
       const dx=px-seg.ax,dy=py-seg.ay,dz=pz-seg.az;
-      const t=seg.lengthSq>1e-12?THREE.MathUtils.clamp((dx*seg.abx+dy*seg.aby+dz*seg.abz)/seg.lengthSq,0,1):0;
+      const t=segmentParameter(seg,px,py,pz);
       const cx=seg.ax+seg.abx*t,cy=seg.ay+seg.aby*t,cz=seg.az+seg.abz*t;
       const ox=px-cx,oy=py-cy,oz=pz-cz,distance=Math.sqrt(ox*ox+oy*oy+oz*oz);
       hitDistances[s]=distance;hitParameters[s]=t;
@@ -449,7 +452,7 @@ async function generateMeshWeights(entry,bonesByName,rootSize){
   }
   // Reapply a compact shoulder patch after surface smoothing so the shoulder
   // seam cannot be averaged back into the chest weights.
-  const shoulderPatchRadius=Math.max(rootSize*0.12,modelExtent.y*0.10);
+  const shoulderPatchRadius=Math.max(rootSize*0.085,modelExtent.y*0.055);
   const armBoneIndices=new Set(BONE_DEFS.map((bone,index)=>/^(Left|Right)(Shoulder|UpperArm|Elbow|Wrist)$/.test(bone.name)?index:-1).filter(index=>index>=0));
   const lowerBodyArmClearance=Math.max(rootSize*0.055,modelExtent.y*0.05);
   const lowerBodyCoreMargin=Math.max(rootSize*0.025,modelExtent.y*0.02);
@@ -467,7 +470,7 @@ async function generateMeshWeights(entry,bonesByName,rootSize){
       const isLeg=/^(Left|Right)(UpperLeg|Knee|Ankle)$/.test(segment.name);
       if(!segment.isArmInfluence&&!(segment.isCore&&!segment.isArmInfluence)&&!isLeg)continue;
       const dx=px-segment.ax,dy=py-segment.ay,dz=pz-segment.az;
-      const t=segment.lengthSq>1e-12?THREE.MathUtils.clamp((dx*segment.abx+dy*segment.aby+dz*segment.abz)/segment.lengthSq,0,1):0;
+      const t=segmentParameter(segment,px,py,pz);
       const distance=Math.hypot(px-(segment.ax+segment.abx*t),py-(segment.ay+segment.aby*t),pz-(segment.az+segment.abz*t));
       if(segment.isArmInfluence&&distance<closestArmDistance){closestArmDistance=distance;closestArmSegment=segment;closestArmT=t;}
       if(segment.isCore&&!segment.isArmInfluence)closestCoreDistance=Math.min(closestCoreDistance,distance);
@@ -514,7 +517,7 @@ async function generateMeshWeights(entry,bonesByName,rootSize){
         let nearestArm=Infinity;
         for(const segment of segmentData)if(segment.isArmInfluence){
           const dx=px-segment.ax,dy=py-segment.ay,dz=pz-segment.az;
-          const t=segment.lengthSq>1e-12?THREE.MathUtils.clamp((dx*segment.abx+dy*segment.aby+dz*segment.abz)/segment.lengthSq,0,1):0;
+          const t=segmentParameter(segment,px,py,pz);
           nearestArm=Math.min(nearestArm,Math.hypot(px-(segment.ax+segment.abx*t),py-(segment.ay+segment.aby*t),pz-(segment.az+segment.abz*t)));
         }
         if(headDistance<=nearestArm+Math.max(rootSize*0.07,modelExtent.y*0.05)){
@@ -537,7 +540,7 @@ async function generateMeshWeights(entry,bonesByName,rootSize){
       const shoulderLateral=Math.abs(shoulder.bx-modelCenter.x);
       // Keep the added shoulder influence on the outer shoulder/deltoid. The
       // inner side is the torso flank and must stay on the core chain.
-      if((px-modelCenter.x)*side<shoulderLateral*0.86)continue;
+      if((px-modelCenter.x)*side<Math.max(modelExtent.x*0.035,shoulderLateral*0.92))continue;
       const distance=Math.hypot(px-shoulder.bx,py-shoulder.by,pz-shoulder.bz);
       if(distance>=shoulderPatchRadius)continue;
       if(!closestArmSegment||!closestArmSegment.name.startsWith(sideName))continue;
@@ -717,7 +720,7 @@ function unifyAdjacentMeshSeamWeights(entries,boneCount,rootSize){
         if(distance<shoulderDistance){shoulderDistance=distance;shoulderSide=sideName;}
       }
       const shoulderRootZone=shoulderSide!=null
-        &&shoulderDistance<=Math.max(height*0.085,rootSize*0.10);
+        &&shoulderDistance<=Math.max(height*0.055,rootSize*0.085);
       // After diffusion and seam averaging, keep the side of the abdomen on
       // the waist/spine/chest chain. Nearby arm and leg chains were otherwise
       // able to leak into flank vertices through coincident garment seams.

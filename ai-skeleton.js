@@ -233,8 +233,11 @@ async function predictAiSkeleton(){
   const encoderExecutionProvider=useCpuEncoder?'wasm':executionProvider;
   const stagedMobileLoad=isMobile&&executionProvider==='webgpu';
   const encoder=useCpuEncoder?null:(await loadAiSessions(ort,executionProvider,false,'all')).encoder;
-  // The encoder's learned gather table indexes all 2048 mobile samples.
-  const surfaceSampleCount=isMobile?2048:16384;
+  // The encoder's learned gather table indexes the mobile path's 2048 samples.
+  // It also accepts a variable point count on desktop.
+  // 8k points preserve enough surface coverage for 19-joint fitting while
+  // reducing encoder and decoder prefill work on desktop by roughly half.
+  const surfaceSampleCount=isMobile?2048:8192;
   setStatus(executionProvider==='wasm'?'CPU（WebAssembly）でモデル表面から点と法線を抽出しています…':`${isMobile?'スマートフォン向けに点数を抑えて':''}モデル表面から点と法線を抽出しています…`);
   const cloud=sampleModelSurface(surfaceSampleCount);
   let latents,latentData,latentFeatureWidth,sourceLatentCount;
@@ -331,7 +334,7 @@ async function predictAiSkeleton(){
   }
   const tokens=[];
   let coordinateCount=0,branchCoordinatesRemaining=0,completedJoints=0,hasCoordinates=false;
-  const maxGeneratedTokens=isMobile?288:512;
+  const maxGeneratedTokens=isMobile?288:192;
   for(let step=0;step<maxGeneratedTokens;step++){
     const logitsTensor=decoded[logitsName],vocab=267;
     const sequenceLength=logitsTensor.dims[1];
@@ -340,10 +343,10 @@ async function predictAiSkeleton(){
     catch(error){throw new Error(`関節 ${step+1} の結果取得中にGPUが停止しました: ${error.message||error}`);}
     const logits=logitsData.subarray((sequenceLength-1)*vocab,sequenceLength*vocab);
     const canEndAtBoundary=branchCoordinatesRemaining===0&&coordinateCount%6===0&&hasCoordinates;
-    // Keep decoder growth bounded on both PC and mobile. UniRig may continue
-    // producing valid branches without emitting EOS, so close the sequence at
-    // the first complete-joint boundary after enough candidates are available.
-    const token=step>=256&&canEndAtBoundary
+    // Keep decoder growth bounded. UniRig may continue producing valid
+    // branches without emitting EOS, so stop at a complete-joint boundary
+    // after gathering enough candidates to fit the fixed 19-joint rig.
+    const token=step>=144&&canEndAtBoundary
       ?258
       :allowedAiToken(logits,coordinateCount,branchCoordinatesRemaining,hasCoordinates);
     logitsTensor.dispose?.();
@@ -468,10 +471,10 @@ function fitAiPredictionToBasic19(candidates,visibleBounds=null){
     // Older ratios placed the head, shoulders, and chest much too low on
     // tall characters, while putting the pelvis below the actual waist.
     ['hip',new THREE.Vector3(center.x,y(.52),center.z)],
-    ['supine',new THREE.Vector3(center.x,y(.62),center.z)],
-    ['chest',new THREE.Vector3(center.x,y(.74),center.z)],
-    ['neck',new THREE.Vector3(center.x,y(.84),center.z)],
-    ['head',new THREE.Vector3(center.x,y(.92),center.z)]
+    ['supine',new THREE.Vector3(center.x,y(.65),center.z)],
+    ['chest',new THREE.Vector3(center.x,y(.78),center.z)],
+    ['neck',new THREE.Vector3(center.x,y(.88),center.z)],
+    ['head',new THREE.Vector3(center.x,y(.95),center.z)]
   ]);
   for(const [side,prefix] of [[1,'Left'],[-1,'Right']]){
     const shoulderOffset=Math.min(width*0.16,height*0.075);

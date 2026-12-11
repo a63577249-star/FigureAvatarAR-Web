@@ -5,7 +5,7 @@ import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
 import { MTLLoader } from 'three/addons/loaders/MTLLoader.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
-import { createAiSkeletonTools } from './ai-skeleton.js?v=ai-upperarm-outward-20261208';
+import { createAiSkeletonTools } from './ai-skeleton.js?v=ai-centerline-speed-20261211';
 import { createWeightingTools } from './weighting.js?v=shoulder-torso-ownership-20261211';
 
 const BONE_DEFS = [
@@ -508,7 +508,7 @@ function placeStandardRig() {
     bone.position=new THREE.Vector3(px,py,pz);
     bone.surfacePoint=null;bone.surfaceNormal=null;
   };
-  at('hip',center.x,y(.46)); at('supine',center.x,y(.54)); at('chest',center.x,y(.62)); at('neck',center.x,y(.70)); at('head',center.x,y(.78));
+  at('hip',center.x,y(.46)); at('supine',center.x,y(.59)); at('chest',center.x,y(.72)); at('neck',center.x,y(.84)); at('head',center.x,y(.94));
   const armReach=Math.min(w*0.49,h*0.36),shoulderOffset=Math.min(w*0.16,h*0.075),legSpacing=Math.min(w*0.09,h*0.04);
   for (const [side,prefix] of [[1,'Left'],[-1,'Right']]) {
     const shoulder=new THREE.Vector3(center.x+side*shoulderOffset,y(.68),center.z);
@@ -1043,8 +1043,8 @@ function placeMobileFallbackRig(){
   const legSpacing=Math.min(w*0.09,h*0.04);
   const set=(name,px,py)=>{const bone=boneByName(name);bone.position=new THREE.Vector3(px,py,center.z);};
   // Keep mobile fallback at the same body-relative heights as the standard
-  // 19-joint rig; the previous elevated values pulled the whole chain upward.
-  set('hip',center.x,y(.46));set('supine',center.x,y(.54));set('chest',center.x,y(.62));set('neck',center.x,y(.70));set('head',center.x,y(.78));
+  // 19-joint rig so its central landmarks do not fall below the torso.
+  set('hip',center.x,y(.46));set('supine',center.x,y(.59));set('chest',center.x,y(.72));set('neck',center.x,y(.84));set('head',center.x,y(.94));
   for(const [side,prefix] of [[1,'Left'],[-1,'Right']]){
     const shoulder=new THREE.Vector3(center.x+side*shoulderOffset,y(.68),center.z);
     const wrist=new THREE.Vector3(center.x+side*armReach,y(.54),center.z);
@@ -1138,6 +1138,7 @@ async function estimateMobileTemplateRig(){
   const leftKnee=pick(25,'LeftKnee'),rightKnee=pick(26,'RightKnee');
   const leftAnkle=pick(27,'LeftAnkle'),rightAnkle=pick(28,'RightAnkle');
   const chest=midpoint(leftShoulder,rightShoulder),hip=midpoint(leftHip,rightHip),nose=pick(0,'head');
+  chest.y+=size.y*0.025;
   // Pose Lite can mistake a wide sleeve or torso edge for an elbow/wrist and
   // collapse one arm toward the chest. Blend its 2D result with the model
   // proportions, then enforce a minimum outward progression for the basic
@@ -1162,8 +1163,8 @@ async function estimateMobileTemplateRig(){
   const leftArm=refineMobileArm(1,'Left',leftShoulder,leftElbow,leftWrist);
   const rightArm=refineMobileArm(-1,'Right',rightShoulder,rightElbow,rightWrist);
   const positions=new Map([
-    ['hip',hip],['supine',hip.clone().lerp(chest,0.36)],['chest',chest],
-    ['neck',chest.clone().lerp(nose,0.62)],['head',nose.clone().add(new THREE.Vector3(0,size.y*0.025,0))],
+    ['hip',hip],['supine',hip.clone().lerp(chest,0.44)],['chest',chest],
+    ['neck',chest.clone().lerp(nose,0.72)],['head',nose.clone().add(new THREE.Vector3(0,size.y*0.035,0))],
     ['LeftShoulder',leftArm.shoulder],['LeftUpperArm',leftArm.upperArm],['LeftElbow',leftArm.elbow],['LeftWrist',leftArm.wrist],
     ['RightShoulder',rightArm.shoulder],['RightUpperArm',rightArm.upperArm],['RightElbow',rightArm.elbow],['RightWrist',rightArm.wrist],
     ['LeftUpperLeg',leftHip],['LeftKnee',leftKnee],['LeftAnkle',leftAnkle],

@@ -6,7 +6,7 @@ import { MTLLoader } from 'three/addons/loaders/MTLLoader.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { createAiSkeletonTools } from './ai-skeleton.js?v=ai-centerline-speed-20261211';
-import { createWeightingTools } from './weighting.js?v=rollback-cd5c7bd-20261211';
+import { createWeightingTools } from './weighting.js?v=rollback-e66b64c-20261211';
 
 const BONE_DEFS = [
   ['hip','腰',null], ['supine','胴の付け根','hip'], ['chest','胸','supine'],
@@ -961,9 +961,7 @@ function classifyArmSurfaceComponents(graph,segments,positions,bounds,rootSize){
   minY.fill(Infinity);maxY.fill(-Infinity);
   const distanceToSegment=(px,py,pz,segment)=>{
     const dx=px-segment.ax,dy=py-segment.ay,dz=pz-segment.az;
-    // The chest-to-shoulder bone crosses the torso; only its endpoint belongs
-    // to the arm when classifying connected mesh surfaces.
-    const t=/Shoulder$/.test(segment.name)?1:segment.lengthSq>1e-12?THREE.MathUtils.clamp((dx*segment.abx+dy*segment.aby+dz*segment.abz)/segment.lengthSq,0,1):0;
+    const t=segment.lengthSq>1e-12?THREE.MathUtils.clamp((dx*segment.abx+dy*segment.aby+dz*segment.abz)/segment.lengthSq,0,1):0;
     return Math.hypot(px-(segment.ax+segment.abx*t),py-(segment.ay+segment.aby*t),pz-(segment.az+segment.abz*t));
   };
   for(let vertex=0;vertex<graph.componentIds.length;vertex++){

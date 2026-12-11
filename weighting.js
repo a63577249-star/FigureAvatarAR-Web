@@ -465,14 +465,14 @@ async function generateMeshWeights(entry,bonesByName,rootSize){
     const component=diffusionGraph?.componentIds?.[v];
     const isSleeveComponent=component!=null&&component>=0&&armSurfaceComponents?.[component]===1;
     let closestArmDistance=Infinity,closestCoreDistance=Infinity,closestLegDistance=Infinity;
-    let closestArmSegment=null,closestArmT=0;
+    let closestArmSegment=null;
     for(const segment of segmentData){
       const isLeg=/^(Left|Right)(UpperLeg|Knee|Ankle)$/.test(segment.name);
       if(!segment.isArmInfluence&&!(segment.isCore&&!segment.isArmInfluence)&&!isLeg)continue;
       const dx=px-segment.ax,dy=py-segment.ay,dz=pz-segment.az;
       const t=segmentParameter(segment,px,py,pz);
       const distance=Math.hypot(px-(segment.ax+segment.abx*t),py-(segment.ay+segment.aby*t),pz-(segment.az+segment.abz*t));
-      if(segment.isArmInfluence&&distance<closestArmDistance){closestArmDistance=distance;closestArmSegment=segment;closestArmT=t;}
+      if(segment.isArmInfluence&&distance<closestArmDistance){closestArmDistance=distance;closestArmSegment=segment;}
       if(segment.isCore&&!segment.isArmInfluence)closestCoreDistance=Math.min(closestCoreDistance,distance);
       if(isLeg)closestLegDistance=Math.min(closestLegDistance,distance);
     }
@@ -498,14 +498,8 @@ async function generateMeshWeights(entry,bonesByName,rootSize){
         &&closestArmDistance<=closestLegDistance+Math.max(rootSize*0.12,modelExtent.y*0.025)
         &&dense[offset+closestArmSegment.a]+dense[offset+closestArmSegment.b]>0.04);
     const sleeveStillNearArm=sleeveHemNearArm;
-    const underarmSleeveNearArm=closestArmSegment
-      &&/^(Left|Right)(Shoulder|UpperArm)$/.test(closestArmSegment.name)
-      &&(closestArmSegment.name.endsWith('Shoulder')?closestArmT>0.15:closestArmT<0.48)
-      &&(px-modelCenter.x)*sideSignForName(closestArmSegment.name.startsWith('Left')?'Left':'Right',modelCenter.x)<Math.max(rootSize*0.045,modelExtent.x*0.09)
-      &&closestArmDistance<=Math.max(rootSize*0.22,modelExtent.y*0.105)
-      &&closestArmDistance<=closestCoreDistance+Math.max(rootSize*0.11,modelExtent.y*0.025);
     const legOwnsLowerSurface=lowerBodyVertex&&closestLegDistance+Math.max(rootSize*0.045,modelExtent.y*0.035)<closestArmDistance;
-    if((coreWins&&!sleeveStillNearArm&&!underarmSleeveNearArm)||(legOwnsLowerSurface&&!sleeveHemNearArm)){
+    if((coreWins&&!sleeveStillNearArm)||(legOwnsLowerSurface&&!sleeveHemNearArm)){
       for(const boneIndex of armBoneIndices)dense[offset+boneIndex]=0;
       normalizeWeights(dense,offset,boneCount);
     }
@@ -719,12 +713,7 @@ function unifyAdjacentMeshSeamWeights(entries,boneCount,rootSize){
         const distance=Math.hypot(x-shoulder.position.x,y-shoulder.position.y,z-shoulder.position.z);
         if(distance<shoulderDistance){shoulderDistance=distance;shoulderSide=sideName;}
       }
-      const shoulderBone=shoulderSide?BONE_DEFS[indexByName.get(`${shoulderSide}Shoulder`)]:null;
-      const shoulderOutward=Math.sign((shoulderBone?.position?.x??center.x)-center.x);
-      const shoulderLateral=(x-center.x)*shoulderOutward;
       const shoulderRootZone=shoulderSide!=null
-        &&shoulderOutward!==0
-        &&shoulderLateral>=Math.max(extent.x*0.035,Math.abs(shoulderBone.position.x-center.x)*0.7)
         &&shoulderDistance<=Math.max(height*0.055,rootSize*0.085);
       // After diffusion and seam averaging, keep the side of the abdomen on
       // the waist/spine/chest chain. Nearby arm and leg chains were otherwise

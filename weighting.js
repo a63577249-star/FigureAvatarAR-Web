@@ -660,6 +660,10 @@ function unifyAdjacentMeshSeamWeights(entries,boneCount,rootSize){
   const bounds=modelLocalBounds(),extent=bounds.getSize(new THREE.Vector3()),center=bounds.getCenter(new THREE.Vector3()),height=Math.max(extent.y,1e-6);
   const indexByName=new Map(BONE_DEFS.map((bone,index)=>[bone.name,index]));
   const armIndices=new Set(BONE_DEFS.map((bone,index)=>/^(Left|Right)(Shoulder|UpperArm|Elbow|Wrist)$/.test(bone.name)?index:-1).filter(index=>index>=0));
+  const armRoleByIndex=new Map(BONE_DEFS.map((bone,index)=>{
+    const match=/^(Left|Right)(Shoulder|UpperArm|Elbow|Wrist)$/.exec(bone.name);
+    return match?[index,match[2]]:null;
+  }).filter(Boolean));
   const links=BONE_DEFS.filter(bone=>bone.parent&&indexByName.has(bone.parent)).map(bone=>({name:bone.name,a:BONE_DEFS[indexByName.get(bone.parent)].position,b:bone.position}));
   const armLinks=links.filter(link=>/^(Left|Right)(Shoulder|UpperArm|Elbow|Wrist)$/.test(link.name));
   // For torso ownership, compare against the movable arm chain after the
@@ -728,7 +732,23 @@ function unifyAdjacentMeshSeamWeights(entries,boneCount,rootSize){
     for(let vertex=0;vertex<positions.length/3;vertex++){
       if(protectedVertices.get(entry)?.has(vertex))continue;
       const x=positions[vertex*3],y=positions[vertex*3+1],z=positions[vertex*3+2];
-      let armSideInfo=null;
+      let hasArmInfluence=false;
+      for(let slot=0;slot<4;slot++)if(armIndices.has(index.array[vertex*4+slot])&&weight.array[vertex*4+slot]>1e-7){hasArmInfluence=true;break;}
+      let armSideInfo=null,armOwner=null;
+      if(hasArmInfluence){
+        armSideInfo=closestArmSide(x,y,z);
+        const coreDistanceForSide=distanceToLinks(x,y,z,coreLinks);
+        if(armSideInfo.side&&armSideInfo.distance<=Math.max(height*0.15,rootSize*0.18)
+          &&armSideInfo.distance<=coreDistanceForSide-height*0.015)armOwner=armSideInfo.side;
+      }
+      if(armOwner){
+        for(let slot=0;slot<4;slot++){
+          const at=vertex*4+slot,boneIndex=index.array[at],role=armRoleByIndex.get(boneIndex);
+          if(!role||!armIndices.has(boneIndex)||BONE_DEFS[boneIndex].name.startsWith(armOwner))continue;
+          const targetIndex=indexByName.get(`${armOwner}${role}`);
+          if(targetIndex!=null)index.array[at]=targetIndex;
+        }
+      }
       for(let slot=0;slot<4;slot++){
         const at=vertex*4+slot,info=shoulderWeightInfo.get(index.array[at]);
         if(!info||weight.array[at]<=1e-7)continue;
@@ -737,7 +757,6 @@ function unifyAdjacentMeshSeamWeights(entries,boneCount,rootSize){
         const lateral=(x-center.x)*Math.sign(info.position.x-center.x);
         const socketLateral=Math.max(extent.x*0.028,Math.abs(info.position.x-center.x)*0.74);
         if(dx*dx+dy*dy+dz*dz<=socketRadius*socketRadius&&lateral>=socketLateral)continue;
-        armSideInfo??=closestArmSide(x,y,z);
         const ownArmDistance=distanceToLinks(x,y,z,armBodyLinksBySide.get(info.side));
         const localCoreDistance=distanceToLinks(x,y,z,coreLinks),armCoreMargin=-height*0.018;
         const owner=armSideInfo.side&&armSideInfo.distance<=Math.max(height*0.13,rootSize*0.20)

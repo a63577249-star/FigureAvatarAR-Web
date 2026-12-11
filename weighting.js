@@ -745,8 +745,23 @@ function unifyAdjacentMeshSeamWeights(entries,boneCount,rootSize){
       if(hasArmInfluence){
         armSideInfo=closestArmSide(x,y,z);
         const coreDistanceForSide=distanceToLinks(x,y,z,coreLinks);
+        const leftShoulder=BONE_DEFS[indexByName.get('LeftShoulder')]?.position;
+        const rightShoulder=BONE_DEFS[indexByName.get('RightShoulder')]?.position;
+        const shoulderSpan=(leftShoulder?.x??0)-(rightShoulder?.x??0);
+        const shoulderMidX=((leftShoulder?.x??center.x)+(rightShoulder?.x??center.x))*0.5;
+        const flankLateral=Math.abs((x-shoulderMidX)*Math.sign(shoulderSpan));
+        const axillaBand=y>=chestY-height*0.17&&y<=chestY+height*0.08
+          &&flankLateral>=Math.max(extent.x*0.025,shoulderHalfWidth*0.42);
+        const torsoOwnsAxilla=axillaBand&&armSideInfo.distance>coreDistanceForSide+height*0.012;
         if(armSideInfo.side&&armSideInfo.distance<=Math.max(height*0.15,rootSize*0.18)
-          &&armSideInfo.distance<=coreDistanceForSide-height*0.015)armOwner=armSideInfo.side;
+          &&armSideInfo.distance<=coreDistanceForSide-height*0.015&&!torsoOwnsAxilla)armOwner=armSideInfo.side;
+        if(torsoOwnsAxilla){
+          const chestIndex=indexByName.get('chest');
+          if(chestIndex!=null)for(let slot=0;slot<4;slot++){
+            const at=vertex*4+slot;
+            if(armIndices.has(index.array[at]))index.array[at]=chestIndex;
+          }
+        }
       }
       if(armOwner){
         for(let slot=0;slot<4;slot++){

@@ -733,19 +733,19 @@ function unifyAdjacentMeshSeamWeights(entries,boneCount,rootSize){
         const at=vertex*4+slot,info=shoulderWeightInfo.get(index.array[at]);
         if(!info||weight.array[at]<=1e-7)continue;
         const dx=x-info.position.x,dy=y-info.position.y,dz=z-info.position.z;
-        const socketRadius=Math.max(height*0.035,rootSize*0.055);
+        const socketRadius=Math.max(height*0.032,rootSize*0.05);
         const lateral=(x-center.x)*Math.sign(info.position.x-center.x);
-        const socketLateral=Math.max(extent.x*0.025,Math.abs(info.position.x-center.x)*0.68);
+        const socketLateral=Math.max(extent.x*0.028,Math.abs(info.position.x-center.x)*0.74);
         if(dx*dx+dy*dy+dz*dz<=socketRadius*socketRadius&&lateral>=socketLateral)continue;
         armSideInfo??=closestArmSide(x,y,z);
         const ownArmDistance=distanceToLinks(x,y,z,armBodyLinksBySide.get(info.side));
-        const localCoreDistance=distanceToLinks(x,y,z,coreLinks),armCoreMargin=-height*0.012;
-        const owner=armSideInfo.side&&armSideInfo.distance<=Math.max(height*0.14,rootSize*0.22)
+        const localCoreDistance=distanceToLinks(x,y,z,coreLinks),armCoreMargin=-height*0.018;
+        const owner=armSideInfo.side&&armSideInfo.distance<=Math.max(height*0.13,rootSize*0.20)
           &&armSideInfo.distance<=localCoreDistance+armCoreMargin?armSideInfo.side:null;
         if(owner){
           const targetIndex=indexByName.get(`${owner}UpperArm`);
           if(targetIndex!=null)index.array[at]=targetIndex;
-        }else if(ownArmDistance<=Math.max(height*0.075,rootSize*0.11)
+        }else if(ownArmDistance<=Math.max(height*0.065,rootSize*0.10)
           &&ownArmDistance<=localCoreDistance+armCoreMargin&&info.upperArmIndex!=null){
           index.array[at]=info.upperArmIndex;
         }else if(info.chestIndex!=null){

@@ -724,6 +724,13 @@ function unifyAdjacentMeshSeamWeights(entries,boneCount,rootSize){
     }
     if(left+height*0.01<right)return {side:'Left',distance:left};
     if(right+height*0.01<left)return {side:'Right',distance:right};
+    const leftShoulder=BONE_DEFS[indexByName.get('LeftShoulder')]?.position;
+    const rightShoulder=BONE_DEFS[indexByName.get('RightShoulder')]?.position;
+    if(leftShoulder&&rightShoulder){
+      const span=leftShoulder.x-rightShoulder.x,midX=(leftShoulder.x+rightShoulder.x)*0.5;
+      const lateral=(x-midX)*Math.sign(span),deadZone=Math.max(height*0.018,extent.x*0.02);
+      if(Math.abs(lateral)>deadZone)return {side:lateral>0?'Left':'Right',distance:Math.min(left,right)};
+    }
     return {side:null,distance:Math.min(left,right)};
   };
   for(const entry of entries){

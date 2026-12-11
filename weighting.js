@@ -465,14 +465,14 @@ async function generateMeshWeights(entry,bonesByName,rootSize){
     const component=diffusionGraph?.componentIds?.[v];
     const isSleeveComponent=component!=null&&component>=0&&armSurfaceComponents?.[component]===1;
     let closestArmDistance=Infinity,closestCoreDistance=Infinity,closestLegDistance=Infinity;
-    let closestArmSegment=null;
+    let closestArmSegment=null,closestArmT=0;
     for(const segment of segmentData){
       const isLeg=/^(Left|Right)(UpperLeg|Knee|Ankle)$/.test(segment.name);
       if(!segment.isArmInfluence&&!(segment.isCore&&!segment.isArmInfluence)&&!isLeg)continue;
       const dx=px-segment.ax,dy=py-segment.ay,dz=pz-segment.az;
       const t=segmentParameter(segment,px,py,pz);
       const distance=Math.hypot(px-(segment.ax+segment.abx*t),py-(segment.ay+segment.aby*t),pz-(segment.az+segment.abz*t));
-      if(segment.isArmInfluence&&distance<closestArmDistance){closestArmDistance=distance;closestArmSegment=segment;}
+      if(segment.isArmInfluence&&distance<closestArmDistance){closestArmDistance=distance;closestArmSegment=segment;closestArmT=t;}
       if(segment.isCore&&!segment.isArmInfluence)closestCoreDistance=Math.min(closestCoreDistance,distance);
       if(isLeg)closestLegDistance=Math.min(closestLegDistance,distance);
     }
@@ -498,8 +498,14 @@ async function generateMeshWeights(entry,bonesByName,rootSize){
         &&closestArmDistance<=closestLegDistance+Math.max(rootSize*0.12,modelExtent.y*0.025)
         &&dense[offset+closestArmSegment.a]+dense[offset+closestArmSegment.b]>0.04);
     const sleeveStillNearArm=sleeveHemNearArm;
+    const underarmSleeveNearArm=closestArmSegment
+      &&/^(Left|Right)(Shoulder|UpperArm)$/.test(closestArmSegment.name)
+      &&(closestArmSegment.name.endsWith('Shoulder')?closestArmT>0.15:closestArmT<0.48)
+      &&(px-modelCenter.x)*sideSignForName(closestArmSegment.name.startsWith('Left')?'Left':'Right',modelCenter.x)<Math.max(rootSize*0.045,modelExtent.x*0.09)
+      &&closestArmDistance<=Math.max(rootSize*0.22,modelExtent.y*0.105)
+      &&closestArmDistance<=closestCoreDistance+Math.max(rootSize*0.11,modelExtent.y*0.025);
     const legOwnsLowerSurface=lowerBodyVertex&&closestLegDistance+Math.max(rootSize*0.045,modelExtent.y*0.035)<closestArmDistance;
-    if((coreWins&&!sleeveStillNearArm)||(legOwnsLowerSurface&&!sleeveHemNearArm)){
+    if((coreWins&&!sleeveStillNearArm&&!underarmSleeveNearArm)||(legOwnsLowerSurface&&!sleeveHemNearArm)){
       for(const boneIndex of armBoneIndices)dense[offset+boneIndex]=0;
       normalizeWeights(dense,offset,boneCount);
     }
@@ -663,12 +669,6 @@ function unifyAdjacentMeshSeamWeights(entries,boneCount,rootSize){
   // shoulder joint. The chest-to-shoulder bridge crosses the side torso and
   // must not make flank vertices look arm-owned.
   const armBodyLinks=armLinks.filter(link=>!/Shoulder$/.test(link.name));
-  const armIndicesBySide=new Map(['Left','Right'].map(side=>[side,new Set(BONE_DEFS.map((bone,index)=>new RegExp(`^${side}(Shoulder|UpperArm|Elbow|Wrist)$`).test(bone.name)?index:-1).filter(index=>index>=0))]));
-  const oppositeArmIndex=new Map();
-  for(const bone of BONE_DEFS){
-    const match=/^(Left|Right)(Shoulder|UpperArm|Elbow|Wrist)$/.exec(bone.name);
-    if(match){const oppositeName=`${match[1]==='Left'?'Right':'Left'}${match[2]}`,oppositeIndex=indexByName.get(oppositeName);if(oppositeIndex!=null)oppositeArmIndex.set(indexByName.get(bone.name),oppositeIndex);}
-  }
   const coreLinks=links.filter(link=>['supine','chest','neck'].includes(link.name));
   const legLinks=links.filter(link=>/^(Left|Right)(UpperLeg|Knee|Ankle)$/.test(link.name));
   const headBone=BONE_DEFS.find(bone=>bone.name==='head'),hipY=BONE_DEFS.find(bone=>bone.name==='hip')?.position?.y??bounds.min.y+height*0.46;
@@ -706,37 +706,12 @@ function unifyAdjacentMeshSeamWeights(entries,boneCount,rootSize){
     }
     return best;
   };
-  const closestArmSide=(x,y,z)=>{
-    let left=Infinity,right=Infinity;
-    for(const link of armBodyLinks){
-      const dx=link.b.x-link.a.x,dy=link.b.y-link.a.y,dz=link.b.z-link.a.z,lengthSq=dx*dx+dy*dy+dz*dz;
-      const t=lengthSq>1e-12?THREE.MathUtils.clamp(((x-link.a.x)*dx+(y-link.a.y)*dy+(z-link.a.z)*dz)/lengthSq,0,1):0;
-      const distance=Math.hypot(x-(link.a.x+dx*t),y-(link.a.y+dy*t),z-(link.a.z+dz*t));
-      if(link.name.startsWith('Left'))left=Math.min(left,distance);else right=Math.min(right,distance);
-    }
-    const margin=Math.max(height*0.012,rootSize*0.01);
-    if(left+margin<right)return {side:'Left',distance:left};
-    if(right+margin<left)return {side:'Right',distance:right};
-    const leftShoulder=BONE_DEFS[indexByName.get('LeftShoulder')]?.position,rightShoulder=BONE_DEFS[indexByName.get('RightShoulder')]?.position;
-    if(!leftShoulder||!rightShoulder)return {side:null,distance:Math.min(left,right)};
-    const span=leftShoulder.x-rightShoulder.x,midX=(leftShoulder.x+rightShoulder.x)*0.5;
-    const lateral=(x-midX)*Math.sign(span),centerDeadZone=Math.max(extent.x*0.018,height*0.01);
-    return {side:Math.abs(lateral)>centerDeadZone?(lateral>0?'Left':'Right'):null,distance:Math.min(left,right)};
-  };
   for(const entry of entries){
     if(!entry.generated)continue;
     const geometry=entry.generated.geometry,index=geometry.getAttribute('skinIndex'),weight=geometry.getAttribute('skinWeight'),positions=entry.rootPositions;
     for(let vertex=0;vertex<positions.length/3;vertex++){
       if(protectedVertices.get(entry)?.has(vertex))continue;
       const x=positions[vertex*3],y=positions[vertex*3+1],z=positions[vertex*3+2];
-      const armSide=closestArmSide(x,y,z);
-      if(armSide.side&&armSide.distance<=Math.max(height*0.18,rootSize*0.32)){
-        const opposite=armSide.side==='Left'?'Right':'Left',oppositeIndices=armIndicesBySide.get(opposite),keepIndices=armIndicesBySide.get(armSide.side),offset=vertex*4;
-        for(let slot=0;slot<4;slot++){
-          const boneIndex=index.array[offset+slot];
-          if(oppositeIndices.has(boneIndex)&&!keepIndices.has(boneIndex))index.array[offset+slot]=oppositeArmIndex.get(boneIndex)??boneIndex;
-        }
-      }
       let shoulderSide=null,shoulderDistance=Infinity;
       for(const sideName of ['Left','Right']){
         const shoulder=BONE_DEFS[indexByName.get(`${sideName}Shoulder`)];
@@ -744,7 +719,12 @@ function unifyAdjacentMeshSeamWeights(entries,boneCount,rootSize){
         const distance=Math.hypot(x-shoulder.position.x,y-shoulder.position.y,z-shoulder.position.z);
         if(distance<shoulderDistance){shoulderDistance=distance;shoulderSide=sideName;}
       }
+      const shoulderBone=shoulderSide?BONE_DEFS[indexByName.get(`${shoulderSide}Shoulder`)]:null;
+      const shoulderOutward=Math.sign((shoulderBone?.position?.x??center.x)-center.x);
+      const shoulderLateral=(x-center.x)*shoulderOutward;
       const shoulderRootZone=shoulderSide!=null
+        &&shoulderOutward!==0
+        &&shoulderLateral>=Math.max(extent.x*0.035,Math.abs(shoulderBone.position.x-center.x)*0.7)
         &&shoulderDistance<=Math.max(height*0.055,rootSize*0.085);
       // After diffusion and seam averaging, keep the side of the abdomen on
       // the waist/spine/chest chain. Nearby arm and leg chains were otherwise

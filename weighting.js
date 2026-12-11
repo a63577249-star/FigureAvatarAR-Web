@@ -662,6 +662,10 @@ function unifyAdjacentMeshSeamWeights(entries,boneCount,rootSize){
   const armIndices=new Set(BONE_DEFS.map((bone,index)=>/^(Left|Right)(Shoulder|UpperArm|Elbow|Wrist)$/.test(bone.name)?index:-1).filter(index=>index>=0));
   const links=BONE_DEFS.filter(bone=>bone.parent&&indexByName.has(bone.parent)).map(bone=>({name:bone.name,a:BONE_DEFS[indexByName.get(bone.parent)].position,b:bone.position}));
   const armLinks=links.filter(link=>/^(Left|Right)(Shoulder|UpperArm|Elbow|Wrist)$/.test(link.name));
+  // For torso ownership, compare against the movable arm chain after the
+  // shoulder joint. The chest-to-shoulder bridge crosses the side torso and
+  // must not make flank vertices look arm-owned.
+  const armBodyLinks=armLinks.filter(link=>!/Shoulder$/.test(link.name));
   const coreLinks=links.filter(link=>['supine','chest','neck'].includes(link.name));
   const legLinks=links.filter(link=>/^(Left|Right)(UpperLeg|Knee|Ankle)$/.test(link.name));
   const headBone=BONE_DEFS.find(bone=>bone.name==='head'),hipY=BONE_DEFS.find(bone=>bone.name==='hip')?.position?.y??bounds.min.y+height*0.46;
@@ -732,12 +736,12 @@ function unifyAdjacentMeshSeamWeights(entries,boneCount,rootSize){
         }else for(let slot=0;slot<4;slot++)weight.array[vertex*4+slot]/=sum;
         continue;
       }
-      const armDistance=distanceToLinks(x,y,z,armLinks),coreDistance=distanceToLinks(x,y,z,coreLinks),legDistance=distanceToLinks(x,y,z,legLinks);
+      const armDistance=distanceToLinks(x,y,z,armBodyLinks),coreDistance=distanceToLinks(x,y,z,coreLinks),legDistance=distanceToLinks(x,y,z,legLinks);
       const headDistance=headBone?Math.hypot(x-headBone.position.x,y-headBone.position.y,z-headBone.position.z):Infinity;
       const headZone=headDistance<=Math.max(height*0.16,rootSize*0.10)
         &&headDistance<=armDistance+height*0.025
         &&!shoulderRootZone;
-      const torsoOwns=coreDistance+height*0.045<armDistance;
+      const torsoOwns=!shoulderRootZone&&coreDistance+height*0.025<armDistance;
       const legOwns=y<hipY+height*0.07&&legDistance+height*0.045<armDistance;
       if(!headZone&&!torsoOwns&&!legOwns)continue;
       let sum=0;

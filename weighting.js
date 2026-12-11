@@ -760,7 +760,7 @@ function unifyAdjacentMeshSeamWeights(entries,boneCount,rootSize){
         const nearestArmBone=armOwner==='Left'?leftArm.index:armOwner==='Right'?rightArm.index:-1;
         const fallback=nearestArmBone>=0?nearestArmBone:closestFlankCore(x,y,z);
         for(let slot=0;slot<4;slot++){index.array[vertex*4+slot]=slot===0?fallback:0;weight.array[vertex*4+slot]=slot===0?1:0;}
-      }
+      }else for(let slot=0;slot<4;slot++)weight.array[vertex*4+slot]/=armSanitizedSum;
       // After diffusion and seam averaging, keep the side of the abdomen on
       // the waist/spine/chest chain. Nearby arm and leg chains were otherwise
       // able to leak into flank vertices through coincident garment seams.

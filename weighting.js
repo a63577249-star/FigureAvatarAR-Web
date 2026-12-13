@@ -660,6 +660,7 @@ function unifyAdjacentMeshSeamWeights(entries,boneCount,rootSize){
   const bounds=modelLocalBounds(),extent=bounds.getSize(new THREE.Vector3()),center=bounds.getCenter(new THREE.Vector3()),height=Math.max(extent.y,1e-6);
   const indexByName=new Map(BONE_DEFS.map((bone,index)=>[bone.name,index]));
   const armIndices=new Set(BONE_DEFS.map((bone,index)=>/^(Left|Right)(Shoulder|UpperArm|Elbow|Wrist)$/.test(bone.name)?index:-1).filter(index=>index>=0));
+  const torsoInfluenceIndices=new Set(['hip','supine','chest','neck'].map(name=>indexByName.get(name)).filter(index=>index!=null));
   const armRoleByIndex=new Map(BONE_DEFS.map((bone,index)=>{
     const match=/^(Left|Right)(Shoulder|UpperArm|Elbow|Wrist)$/.exec(bone.name);
     return match?[index,match[2]]:null;
@@ -707,6 +708,16 @@ function unifyAdjacentMeshSeamWeights(entries,boneCount,rootSize){
       best=Math.min(best,Math.hypot(x-(link.a.x+dx*t),y-(link.a.y+dy*t),z-(link.a.z+dz*t)));
     }
     return best;
+  };
+  const closestBoneLink=(x,y,z,list)=>{
+    let best=Infinity,name=null;
+    for(const link of list){
+      const dx=link.b.x-link.a.x,dy=link.b.y-link.a.y,dz=link.b.z-link.a.z,lengthSq=dx*dx+dy*dy+dz*dz;
+      const t=lengthSq>1e-12?THREE.MathUtils.clamp(((x-link.a.x)*dx+(y-link.a.y)*dy+(z-link.a.z)*dz)/lengthSq,0,1):0;
+      const distance=Math.hypot(x-(link.a.x+dx*t),y-(link.a.y+dy*t),z-(link.a.z+dz*t));
+      if(distance<best){best=distance;name=link.name;}
+    }
+    return {distance:best,name};
   };
   const shoulderWeightInfo=new Map();
   for(const side of ['Left','Right']){
@@ -769,6 +780,25 @@ function unifyAdjacentMeshSeamWeights(entries,boneCount,rootSize){
           if(!role||!armIndices.has(boneIndex)||BONE_DEFS[boneIndex].name.startsWith(armOwner))continue;
           const targetIndex=indexByName.get(`${armOwner}${role}`);
           if(targetIndex!=null)index.array[at]=targetIndex;
+        }
+      }
+      let hasTorsoInfluence=false;
+      for(let slot=0;slot<4;slot++)if(torsoInfluenceIndices.has(index.array[vertex*4+slot])&&weight.array[vertex*4+slot]>1e-7){hasTorsoInfluence=true;break;}
+      if(hasTorsoInfluence){
+        const localCoreDistance=distanceToLinks(x,y,z,coreLinks),nearestLeg=closestBoneLink(x,y,z,legLinks);
+        const nearestArm=closestBoneLink(x,y,z,armBodyLinks);
+        const headDistance=headBone?Math.hypot(x-headBone.position.x,y-headBone.position.y,z-headBone.position.z):Infinity;
+        let targetName=null;
+        if(headBone&&headDistance<=Math.max(height*0.15,rootSize*0.10)
+          &&headDistance+height*0.015<Math.min(localCoreDistance,nearestLeg.distance,nearestArm.distance))targetName='head';
+        else if(nearestArm.name&&nearestArm.distance<=localCoreDistance-height*0.012
+          &&nearestArm.distance<=nearestLeg.distance)targetName=nearestArm.name;
+        else if(y<hipY+height*0.10&&nearestLeg.name&&nearestLeg.distance<=localCoreDistance-height*0.015
+          &&nearestLeg.distance<=nearestArm.distance)targetName=nearestLeg.name;
+        const targetIndex=targetName?indexByName.get(targetName):null;
+        if(targetIndex!=null)for(let slot=0;slot<4;slot++){
+          const at=vertex*4+slot;
+          if(torsoInfluenceIndices.has(index.array[at]))index.array[at]=targetIndex;
         }
       }
       for(let slot=0;slot<4;slot++){

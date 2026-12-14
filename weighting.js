@@ -913,6 +913,50 @@ function unifyAdjacentMeshSeamWeights(entries,boneCount,rootSize){
         for(let slot=0;slot<4;slot++){index.array[vertex*4+slot]=slot===0?fallback:0;weight.array[vertex*4+slot]=slot===0?1:0;}
       }else for(let slot=0;slot<4;slot++)weight.array[vertex*4+slot]/=sum;
     }
+    // Reapply the two corrective regions after all seam and ownership passes.
+    // Earlier cleanup can otherwise erase shoulder support or reintroduce leg
+    // influence on coat tails through welded seam averages.
+    for(let vertex=0;vertex<positions.length/3;vertex++){
+      if(protectedVertices.get(entry)?.has(vertex))continue;
+      const x=positions[vertex*3],y=positions[vertex*3+1],z=positions[vertex*3+2],offset=vertex*4;
+      const nearestLeg=closestBoneLink(x,y,z,legLinks);
+      const legSide=nearestLeg.name?.startsWith('Left')?'Left':nearestLeg.name?.startsWith('Right')?'Right':null;
+      const upperLeg=legSide?BONE_DEFS[indexByName.get(`${legSide}UpperLeg`)]:null;
+      if(upperLeg?.position&&y<hipY-height*0.025&&y>bounds.min.y+height*0.08
+        &&Math.abs(x-upperLeg.position.x)>Math.max(height*0.11,extent.x*0.20)){
+        const hipIndex=indexByName.get('hip');let transferred=0;
+        for(let slot=0;slot<4;slot++)if(legInfluenceIndices.has(index.array[offset+slot])){
+          transferred+=weight.array[offset+slot];weight.array[offset+slot]=0;
+        }
+        let hipSlot=-1;
+        for(let slot=0;slot<4;slot++)if(index.array[offset+slot]===hipIndex){hipSlot=slot;break;}
+        if(transferred>0&&hipIndex!=null){
+          if(hipSlot<0){for(let slot=0;slot<4;slot++)if(weight.array[offset+slot]<=1e-8){hipSlot=slot;break;}}
+          if(hipSlot>=0){index.array[offset+hipSlot]=hipIndex;weight.array[offset+hipSlot]+=transferred;}
+          let sum=0;for(let slot=0;slot<4;slot++)sum+=weight.array[offset+slot];
+          if(sum>1e-8)for(let slot=0;slot<4;slot++)weight.array[offset+slot]/=sum;
+        }
+      }
+      const side=(x-center.x)>=0?'Left':'Right',shoulder=BONE_DEFS[indexByName.get(`${side}Shoulder`)],upperArm=BONE_DEFS[indexByName.get(`${side}UpperArm`)];
+      if(!shoulder?.position||!upperArm?.position)continue;
+      const shoulderLateral=Math.abs(shoulder.position.x-center.x);
+      if(Math.abs(x-center.x)<shoulderLateral*0.68)continue;
+      const shoulderDistance=Math.hypot(x-shoulder.position.x,y-shoulder.position.y,z-shoulder.position.z);
+      const radius=Math.max(height*0.17,rootSize*0.12);
+      if(shoulderDistance>=radius)continue;
+      const falloff=THREE.MathUtils.clamp(1-shoulderDistance/radius,0,1);
+      const blend=0.26*falloff*falloff*(3-2*falloff),shoulderIndex=indexByName.get(shoulder.name),upperArmIndex=indexByName.get(upperArm.name);
+      for(let slot=0;slot<4;slot++)weight.array[offset+slot]*=(1-blend);
+      const addInfluence=(boneIndex,amount)=>{
+        for(let slot=0;slot<4;slot++)if(index.array[offset+slot]===boneIndex){weight.array[offset+slot]+=amount;return;}
+        let target=-1;for(let slot=0;slot<4;slot++)if(weight.array[offset+slot]<=1e-8){target=slot;break;}
+        if(target<0){target=0;for(let slot=1;slot<4;slot++)if(weight.array[offset+slot]<weight.array[offset+target])target=slot;}
+        index.array[offset+target]=boneIndex;weight.array[offset+target]+=amount;
+      };
+      addInfluence(shoulderIndex,blend*0.6);addInfluence(upperArmIndex,blend*0.4);
+      let sum=0;for(let slot=0;slot<4;slot++)sum+=weight.array[offset+slot];
+      if(sum>1e-8)for(let slot=0;slot<4;slot++)weight.array[offset+slot]/=sum;
+    }
     index.needsUpdate=true;weight.needsUpdate=true;
   }
   return seamCount;

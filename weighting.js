@@ -572,8 +572,9 @@ async function generateMeshWeights(entry,bonesByName,rootSize){
       const relX=px-knee.position.x,relY=py-knee.position.y,relZ=pz-knee.position.z;
       const along=relX*nx+relY*ny+relZ*nz;
       const radial=Math.hypot(relX-nx*along,relY-ny*along,relZ-nz*along);
-      const jointRadius=Math.max(modelExtent.y*0.075,rootSize*0.065);
-      if(radial>jointRadius||Math.abs(along)>jointRadius*1.8)continue;
+      const jointRadius=Math.max(modelExtent.y*0.055,modelExtent.x*0.035);
+      if(radial>jointRadius||Math.abs(along)>jointRadius*1.8
+        ||coreDistance+modelExtent.y*0.02<radial)continue;
       const transition=Math.max(modelExtent.y*0.025,axisLength*0.045);
       const distalFactor=THREE.MathUtils.smoothstep(along,-transition,transition);
       const upperLegIndex=indexByName.get(upperLeg.name),kneeIndex=indexByName.get(knee.name);
@@ -956,8 +957,9 @@ function unifyAdjacentMeshSeamWeights(entries,boneCount,rootSize){
         const hipIndex=indexByName.get('hip');
         for(const legSide of ['Left','Right']){
           const sideDistance=distanceToLinks(x,y,z,legLinksBySide.get(legSide));
-          const allowedDistance=Math.max(height*0.075,extent.x*0.10);
-          if(sideDistance<=allowedDistance)continue;
+          const coreDistance=distanceToLinks(x,y,z,coreLinks);
+          const allowedDistance=Math.max(height*0.055,extent.x*0.07);
+          if(sideDistance<=allowedDistance&&sideDistance<=coreDistance+height*0.02)continue;
           let removed=0;
           for(let slot=0;slot<4;slot++){
             const at=offset+slot;

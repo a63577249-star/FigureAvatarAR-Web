@@ -6,7 +6,7 @@ import { MTLLoader } from 'three/addons/loaders/MTLLoader.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { createAiSkeletonTools } from './ai-skeleton.js?v=landmark-height-refine-20261214';
-import { createWeightingTools } from './weighting.js?v=shoulder-smoothstep-20261214';
+import { createWeightingTools } from './weighting.js?v=upperarm-spread-limit-20261214';
 
 const BONE_DEFS = [
   ['hip','腰',null], ['supine','胴の付け根','hip'], ['chest','胸','supine'],
@@ -509,7 +509,7 @@ function placeStandardRig() {
     bone.surfacePoint=null;bone.surfaceNormal=null;
   };
   at('hip',center.x,y(.46)); at('supine',center.x,y(.61)); at('chest',center.x,y(.75)); at('neck',center.x,y(.88)); at('head',center.x,y(.96));
-  const armReach=Math.min(w*0.49,h*0.36),shoulderOffset=Math.min(w*0.18,h*0.10),legSpacing=Math.min(w*0.09,h*0.04);
+  const armReach=Math.min(w*0.49,h*0.36),shoulderOffset=Math.min(w*0.20,h*0.135),legSpacing=Math.min(w*0.09,h*0.04);
   for (const [side,prefix] of [[1,'Left'],[-1,'Right']]) {
     const shoulder=new THREE.Vector3(center.x+side*shoulderOffset,y(.81),center.z);
     const wrist=new THREE.Vector3(center.x+side*armReach,y(.54),center.z);
@@ -1039,7 +1039,7 @@ function placeMobileFallbackRig(){
   // Wide sleeves and hats can dominate the model bounds. Use the same
   // height-limited arm reach as the regular 19-joint placement instead of
   // putting wrists at the outer edge of the costume.
-  const armReach=Math.min(w*0.44,h*0.32),shoulderOffset=Math.min(w*0.16,h*0.09);
+  const armReach=Math.min(w*0.44,h*0.32),shoulderOffset=Math.min(w*0.18,h*0.12);
   const legSpacing=Math.min(w*0.09,h*0.04);
   const set=(name,px,py)=>{const bone=boneByName(name);bone.position=new THREE.Vector3(px,py,center.z);};
   // Keep mobile fallback at the same body-relative heights as the standard

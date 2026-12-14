@@ -163,6 +163,10 @@ async function extendArmWeightsOverSurface(dense,allowedInfluences,graph,armSurf
   let processedBones=0;
   for(const boneIndex of armBones){
     const boneName=BONE_DEFS[boneIndex].name,sideName=boneName.startsWith('Left')?'Left':'Right';
+    const isUpperArmBone=boneName.endsWith('UpperArm');
+    const boneMaxDistance=isUpperArmBone?Math.max(rootSize*0.22,extent.y*0.10):maxDistance;
+    const boneSigma=isUpperArmBone?Math.max(rootSize*0.10,extent.y*0.055,1e-5):sigma;
+    const boneSpreadScale=isUpperArmBone?0.38:spreadScale;
     const corridor=armCorridors.get(sideName);
     let seedStrength=0;
     for(let v=0;v<count;v++)if(corridor[v]&&allowedInfluences[v*boneCount+boneIndex])seedStrength=Math.max(seedStrength,dense[v*boneCount+boneIndex]);
@@ -187,7 +191,7 @@ async function extendArmWeightsOverSurface(dense,allowedInfluences,graph,armSurf
     let visited=0;
     while(heap.length){
       const [distance,vertex]=pop();
-      if(distance!==distances[vertex]||distance>maxDistance)continue;
+      if(distance!==distances[vertex]||distance>boneMaxDistance)continue;
       for(let edge=graph.offsets[vertex];edge<graph.offsets[vertex+1];edge++){
         const neighbor=graph.neighbors[edge];
         if(!corridor[neighbor])continue;
@@ -195,13 +199,13 @@ async function extendArmWeightsOverSurface(dense,allowedInfluences,graph,armSurf
         const dy=rootVertices[vertex*3+1]-rootVertices[neighbor*3+1];
         const dz=rootVertices[vertex*3+2]-rootVertices[neighbor*3+2];
         const nextDistance=distance+Math.hypot(dx,dy,dz);
-        if(nextDistance<distances[neighbor]&&nextDistance<=maxDistance){distances[neighbor]=nextDistance;push(neighbor,nextDistance);}
+        if(nextDistance<distances[neighbor]&&nextDistance<=boneMaxDistance){distances[neighbor]=nextDistance;push(neighbor,nextDistance);}
       }
       if(++visited%4096===0){setStatus(`袖のウェイトをメッシュ表面に沿って伝えています… ${processedBones+1}/${armBones.size}`);await new Promise(resolve=>requestAnimationFrame(resolve));}
     }
     for(let v=0;v<count;v++){
       const distance=distances[v];if(!Number.isFinite(distance)||distance<=1e-7)continue;
-      const influence=seedStrength*spreadScale*Math.exp(-0.5*(distance/sigma)**2);
+      const influence=seedStrength*boneSpreadScale*Math.exp(-0.5*(distance/boneSigma)**2);
       const offset=v*boneCount;
       if(influence>dense[offset+boneIndex])dense[offset+boneIndex]=influence;
       allowedInfluences[offset+boneIndex]=1;

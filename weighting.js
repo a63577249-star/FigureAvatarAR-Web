@@ -966,9 +966,11 @@ function unifyAdjacentMeshSeamWeights(entries,boneCount,rootSize){
           const sideDistance=distanceToLinks(x,y,z,legLinksBySide.get(legSide));
           const coreDistance=distanceToLinks(x,y,z,coreLinks);
           const upperLeg=BONE_DEFS[indexByName.get(`${legSide}UpperLeg`)];
-          const allowedDistance=Math.max(height*0.045,extent.x*0.05);
-          const outsideLimbColumn=upperLeg?.position&&Math.abs(x-upperLeg.position.x)>Math.max(height*0.05,extent.x*0.055);
-          if(sideDistance<=allowedDistance&&!outsideLimbColumn&&sideDistance<=coreDistance+height*0.02)continue;
+          const allowedDistance=Math.max(height*0.035,extent.x*0.04);
+          const outsideLimbColumn=upperLeg?.position&&(
+            Math.abs(x-upperLeg.position.x)>Math.max(height*0.045,extent.x*0.05)
+            ||Math.abs(z-upperLeg.position.z)>Math.max(height*0.055,extent.z*0.07));
+          if(sideDistance<=allowedDistance&&!outsideLimbColumn&&sideDistance<=coreDistance+height*0.045)continue;
           let removed=0;
           for(let slot=0;slot<4;slot++){
             const at=offset+slot;

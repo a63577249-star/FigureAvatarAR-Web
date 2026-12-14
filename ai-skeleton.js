@@ -472,13 +472,13 @@ function fitAiPredictionToBasic19(candidates,visibleBounds=null){
     // tall characters, while putting the pelvis below the actual waist.
     ['hip',new THREE.Vector3(center.x,y(.52),center.z)],
     ['supine',new THREE.Vector3(center.x,y(.65),center.z)],
-    ['chest',new THREE.Vector3(center.x,y(.78),center.z)],
-    ['neck',new THREE.Vector3(center.x,y(.88),center.z)],
-    ['head',new THREE.Vector3(center.x,y(.95),center.z)]
+    ['chest',new THREE.Vector3(center.x,y(.80),center.z)],
+    ['neck',new THREE.Vector3(center.x,y(.91),center.z)],
+    ['head',new THREE.Vector3(center.x,y(.975),center.z)]
   ]);
   for(const [side,prefix] of [[1,'Left'],[-1,'Right']]){
-    const shoulderOffset=Math.min(width*0.16,height*0.075);
-    const shoulder=new THREE.Vector3(center.x+side*shoulderOffset,y(.82),center.z);
+    const shoulderOffset=Math.min(width*0.17,height*0.09);
+    const shoulder=new THREE.Vector3(center.x+side*shoulderOffset,y(.86),center.z);
     const endpoint=estimateArmEndpoint(side);
     const wrist=new THREE.Vector3(endpoint.x,endpoint.y,center.z);
     targetByName.set(`${prefix}Shoulder`,shoulder);

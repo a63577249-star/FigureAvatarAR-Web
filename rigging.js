@@ -5,7 +5,7 @@ import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
 import { MTLLoader } from 'three/addons/loaders/MTLLoader.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
-import { createAiSkeletonTools } from './ai-skeleton.js?v=ai-centerline-speed-20261211';
+import { createAiSkeletonTools } from './ai-skeleton.js?v=landmark-height-refine-20261214';
 import { createWeightingTools } from './weighting.js?v=torso-surface-ownership-20261211';
 
 const BONE_DEFS = [
@@ -508,10 +508,10 @@ function placeStandardRig() {
     bone.position=new THREE.Vector3(px,py,pz);
     bone.surfacePoint=null;bone.surfaceNormal=null;
   };
-  at('hip',center.x,y(.46)); at('supine',center.x,y(.59)); at('chest',center.x,y(.72)); at('neck',center.x,y(.84)); at('head',center.x,y(.94));
-  const armReach=Math.min(w*0.49,h*0.36),shoulderOffset=Math.min(w*0.16,h*0.075),legSpacing=Math.min(w*0.09,h*0.04);
+  at('hip',center.x,y(.46)); at('supine',center.x,y(.61)); at('chest',center.x,y(.75)); at('neck',center.x,y(.88)); at('head',center.x,y(.96));
+  const armReach=Math.min(w*0.49,h*0.36),shoulderOffset=Math.min(w*0.17,h*0.09),legSpacing=Math.min(w*0.09,h*0.04);
   for (const [side,prefix] of [[1,'Left'],[-1,'Right']]) {
-    const shoulder=new THREE.Vector3(center.x+side*shoulderOffset,y(.68),center.z);
+    const shoulder=new THREE.Vector3(center.x+side*shoulderOffset,y(.78),center.z);
     const wrist=new THREE.Vector3(center.x+side*armReach,y(.54),center.z);
     at(prefix+'Shoulder',shoulder.x,shoulder.y,shoulder.z);
     // Match the shoulder-side arrow tips in the rigging reference: the upper
@@ -1039,14 +1039,14 @@ function placeMobileFallbackRig(){
   // Wide sleeves and hats can dominate the model bounds. Use the same
   // height-limited arm reach as the regular 19-joint placement instead of
   // putting wrists at the outer edge of the costume.
-  const armReach=Math.min(w*0.44,h*0.32),shoulderOffset=Math.min(w*0.14,h*0.07);
+  const armReach=Math.min(w*0.44,h*0.32),shoulderOffset=Math.min(w*0.15,h*0.08);
   const legSpacing=Math.min(w*0.09,h*0.04);
   const set=(name,px,py)=>{const bone=boneByName(name);bone.position=new THREE.Vector3(px,py,center.z);};
   // Keep mobile fallback at the same body-relative heights as the standard
   // 19-joint rig so its central landmarks do not fall below the torso.
-  set('hip',center.x,y(.46));set('supine',center.x,y(.59));set('chest',center.x,y(.72));set('neck',center.x,y(.84));set('head',center.x,y(.94));
+  set('hip',center.x,y(.46));set('supine',center.x,y(.61));set('chest',center.x,y(.75));set('neck',center.x,y(.88));set('head',center.x,y(.96));
   for(const [side,prefix] of [[1,'Left'],[-1,'Right']]){
-    const shoulder=new THREE.Vector3(center.x+side*shoulderOffset,y(.68),center.z);
+    const shoulder=new THREE.Vector3(center.x+side*shoulderOffset,y(.76),center.z);
     const wrist=new THREE.Vector3(center.x+side*armReach,y(.54),center.z);
     boneByName(prefix+'Shoulder').position=shoulder;
     boneByName(prefix+'UpperArm').position=shoulder.clone().lerp(wrist,0.38);

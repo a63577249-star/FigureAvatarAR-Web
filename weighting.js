@@ -693,6 +693,7 @@ function unifyAdjacentMeshSeamWeights(entries,boneCount,rootSize){
   const armBodyLinksBySide=new Map(['Left','Right'].map(side=>[side,armBodyLinks.filter(link=>link.name.startsWith(side))]));
   const coreLinks=links.filter(link=>['supine','chest','neck'].includes(link.name));
   const legLinks=links.filter(link=>/^(Left|Right)(UpperLeg|Knee|Ankle)$/.test(link.name));
+  const legLinksBySide=new Map(['Left','Right'].map(side=>[side,legLinks.filter(link=>link.name.startsWith(side))]));
   const headBone=BONE_DEFS.find(bone=>bone.name==='head'),hipY=BONE_DEFS.find(bone=>bone.name==='hip')?.position?.y??bounds.min.y+height*0.46;
   const chestY=BONE_DEFS.find(bone=>bone.name==='chest')?.position?.y??bounds.min.y+height*0.74;
   const flankCoreIndices=new Set(['hip','supine','chest'].map(name=>indexByName.get(name)).filter(index=>index!=null));
@@ -939,15 +940,73 @@ function unifyAdjacentMeshSeamWeights(entries,boneCount,rootSize){
           if(sum>1e-8)for(let slot=0;slot<4;slot++)weight.array[offset+slot]/=sum;
         }
       }
+      // Prune each leg chain independently. A nearest-any-leg test can accept
+      // one leg on a coat tail simply because the opposite leg is nearby.
+      // Only keep left/right leg weights close to that same side's limb links.
+      if(y<hipY-height*0.025&&y>bounds.min.y+height*0.08){
+        const hipIndex=indexByName.get('hip');
+        for(const legSide of ['Left','Right']){
+          const sideDistance=distanceToLinks(x,y,z,legLinksBySide.get(legSide));
+          const allowedDistance=Math.max(height*0.075,extent.x*0.10);
+          if(sideDistance<=allowedDistance)continue;
+          let removed=0;
+          for(let slot=0;slot<4;slot++){
+            const at=offset+slot;
+            if(index.array[at]>=0&&BONE_DEFS[index.array[at]]?.name.startsWith(legSide)
+              &&/^(Left|Right)(UpperLeg|Knee|Ankle)$/.test(BONE_DEFS[index.array[at]].name)){
+              removed+=weight.array[at];weight.array[at]=0;
+            }
+          }
+          if(removed>0&&hipIndex!=null){
+            let hipSlot=-1;
+            for(let slot=0;slot<4;slot++)if(index.array[offset+slot]===hipIndex){hipSlot=slot;break;}
+            if(hipSlot<0)for(let slot=0;slot<4;slot++)if(weight.array[offset+slot]<=1e-8){hipSlot=slot;break;}
+            if(hipSlot>=0){index.array[offset+hipSlot]=hipIndex;weight.array[offset+hipSlot]+=removed;}
+            let sum=0;for(let slot=0;slot<4;slot++)sum+=weight.array[offset+slot];
+            if(sum>1e-8)for(let slot=0;slot<4;slot++)weight.array[offset+slot]/=sum;
+          }
+        }
+      }
+      // A shoulder joint may rotate the arm chain, but it must not pull
+      // vertices on the torso side of the shoulder socket.
+      for(const shoulderSide of ['Left','Right']){
+        const shoulderIndex=indexByName.get(`${shoulderSide}Shoulder`),upperArm=BONE_DEFS[indexByName.get(`${shoulderSide}UpperArm`)];
+        const shoulder=BONE_DEFS[shoulderIndex];
+        if(shoulderIndex==null||!shoulder?.position||!upperArm?.position)continue;
+        const axisX=upperArm.position.x-shoulder.position.x,axisY=upperArm.position.y-shoulder.position.y,axisZ=upperArm.position.z-shoulder.position.z;
+        const axisLength=Math.hypot(axisX,axisY,axisZ);
+        if(axisLength<1e-8)continue;
+        const relX=x-shoulder.position.x,relY=y-shoulder.position.y,relZ=z-shoulder.position.z;
+        const along=(relX*axisX+relY*axisY+relZ*axisZ)/axisLength;
+        if(along>=-axisLength*0.08)continue;
+        let removed=0,replaceSlot=-1;
+        for(let slot=0;slot<4;slot++)if(index.array[offset+slot]===shoulderIndex){
+          removed+=weight.array[offset+slot];weight.array[offset+slot]=0;replaceSlot=slot;
+        }
+        if(removed>0){
+          const chestIndex=indexByName.get('chest');let chestSlot=-1;
+          for(let slot=0;slot<4;slot++)if(index.array[offset+slot]===chestIndex){chestSlot=slot;break;}
+          if(chestSlot<0)chestSlot=replaceSlot;
+          if(chestSlot>=0){index.array[offset+chestSlot]=chestIndex;weight.array[offset+chestSlot]+=removed;}
+          let sum=0;for(let slot=0;slot<4;slot++)sum+=weight.array[offset+slot];
+          if(sum>1e-8)for(let slot=0;slot<4;slot++)weight.array[offset+slot]/=sum;
+        }
+      }
       const side=(x-center.x)>=0?'Left':'Right',shoulder=BONE_DEFS[indexByName.get(`${side}Shoulder`)],upperArm=BONE_DEFS[indexByName.get(`${side}UpperArm`)];
       if(!shoulder?.position||!upperArm?.position)continue;
       const shoulderLateral=Math.abs(shoulder.position.x-center.x);
       if(Math.abs(x-center.x)<shoulderLateral*0.68)continue;
-      const shoulderDistance=Math.hypot(x-shoulder.position.x,y-shoulder.position.y,z-shoulder.position.z);
-      const radius=Math.max(height*0.17,rootSize*0.12);
+      const axisX=upperArm.position.x-shoulder.position.x,axisY=upperArm.position.y-shoulder.position.y,axisZ=upperArm.position.z-shoulder.position.z;
+      const axisLengthSq=axisX*axisX+axisY*axisY+axisZ*axisZ,axisLength=Math.sqrt(axisLengthSq);
+      if(axisLength<1e-8)continue;
+      const relX=x-shoulder.position.x,relY=y-shoulder.position.y,relZ=z-shoulder.position.z;
+      const along=(relX*axisX+relY*axisY+relZ*axisZ)/axisLength;
+      if(along< -axisLength*0.08||along>axisLength*1.35)continue;
+      const shoulderDistance=Math.hypot(relX-axisX*along/axisLength,relY-axisY*along/axisLength,relZ-axisZ*along/axisLength);
+      const radius=Math.max(height*0.10,rootSize*0.08);
       if(shoulderDistance>=radius)continue;
       const falloff=THREE.MathUtils.clamp(1-shoulderDistance/radius,0,1);
-      const blend=0.48*falloff*falloff*(3-2*falloff),shoulderIndex=indexByName.get(shoulder.name),upperArmIndex=indexByName.get(upperArm.name);
+      const blend=0.58*falloff*falloff*(3-2*falloff),shoulderIndex=indexByName.get(shoulder.name),upperArmIndex=indexByName.get(upperArm.name);
       for(let slot=0;slot<4;slot++)weight.array[offset+slot]*=(1-blend);
       const addInfluence=(boneIndex,amount)=>{
         for(let slot=0;slot<4;slot++)if(index.array[offset+slot]===boneIndex){weight.array[offset+slot]+=amount;return;}

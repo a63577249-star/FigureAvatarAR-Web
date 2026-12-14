@@ -545,8 +545,9 @@ async function generateMeshWeights(entry,bonesByName,rootSize){
       const distance=Math.hypot(px-shoulder.bx,py-shoulder.by,pz-shoulder.bz);
       if(distance>=shoulderPatchRadius)continue;
       if(!closestArmSegment||!closestArmSegment.name.startsWith(sideName))continue;
-      const shoulderCoreMargin=Math.max(rootSize*0.035,modelExtent.y*0.02);
-      if(closestArmDistance>closestCoreDistance+shoulderCoreMargin)continue;
+      // The deltoid cap sits between the torso and upper-arm centerlines, so a
+      // strict nearest-arm test rejects the shoulder cap itself. The side and
+      // local-radius guards already isolate this patch from the opposite arm.
       const headJoint=BONE_DEFS.find(bone=>bone.name==='head')?.position;
       if(headJoint&&Math.hypot(px-headJoint.x,py-headJoint.y,pz-headJoint.z)<=Math.max(modelExtent.y*0.12,rootSize*0.08))continue;
       // The shoulder patch is anchored to the placed joint itself. Do not
@@ -558,6 +559,18 @@ async function generateMeshWeights(entry,bonesByName,rootSize){
       for(let b=0;b<boneCount;b++)dense[offset+b]*=(1-blend);
       dense[offset+shoulderBone]+=blend*0.62;
       dense[offset+upperArmBone]+=blend*0.38;
+      normalizeWeights(dense,offset,boneCount);
+    }
+    for(const sideName of ['Left','Right']){
+      const knee=BONE_DEFS.find(bone=>bone.name===`${sideName}Knee`);
+      if(!knee?.position)continue;
+      const distance=Math.hypot(px-knee.position.x,py-knee.position.y,pz-knee.position.z);
+      const kneeRadius=Math.max(modelExtent.y*0.045,rootSize*0.05);
+      if(distance>=kneeRadius)continue;
+      const kneeFalloff=THREE.MathUtils.clamp(1-distance/kneeRadius,0,1);
+      const blend=0.28*kneeFalloff*kneeFalloff*(3-2*kneeFalloff),kneeIndex=indexByName.get(knee.name);
+      for(let b=0;b<boneCount;b++)dense[offset+b]*=(1-blend);
+      dense[offset+kneeIndex]+=blend;
       normalizeWeights(dense,offset,boneCount);
     }
   }

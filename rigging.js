@@ -6,7 +6,7 @@ import { MTLLoader } from 'three/addons/loaders/MTLLoader.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { createAiSkeletonTools } from './ai-skeleton.js?v=landmark-height-refine-20261214';
-import { createWeightingTools } from './weighting.js?v=shoulder-range-knee-placement-20261214';
+import { createWeightingTools } from './weighting.js?v=shoulder-knee-weight-fix-20261214';
 
 const BONE_DEFS = [
   ['hip','腰',null], ['supine','胴の付け根','hip'], ['chest','胸','supine'],

@@ -51,7 +51,7 @@ async function extendArmWeightsOverSurface(dense,allowedInfluences,graph,armSurf
     const verticalPaddingUp=Math.max(rootSize*0.07,extent.y*0.035);
     const lateralLimit=Math.max(rootSize*0.045,extent.x*0.09);
     const seedRadius=Math.max(rootSize*0.17,extent.y*0.095);
-      const shoulderSeedRadius=Math.max(rootSize*0.20,extent.y*0.12);
+      const shoulderSeedRadius=Math.max(rootSize*0.16,extent.y*0.09);
     const corridorRadius=Math.max(rootSize*0.22,extent.y*0.12);
     const mask=new Uint8Array(count);
     for(let vertex=0;vertex<count;vertex++){
@@ -108,7 +108,7 @@ async function extendArmWeightsOverSurface(dense,allowedInfluences,graph,armSurf
         &&nearest<=nearestCore+Math.max(rootSize*0.16,extent.y*0.035)
         &&nearestLeg+Math.max(rootSize*0.12,extent.y*0.025)>=nearest;
       const underarmSleeveCandidate=nearArmRoot
-        &&nearest<=nearestCore+Math.max(rootSize*0.08,extent.y*0.02);
+        &&nearest<=nearestCore+Math.max(rootSize*0.055,extent.y*0.015);
       if((!isSleeveComponent&&!lowerSleeveCandidate||lowerBodyVertex&&!lowerSleeveCandidate)&&!underarmSleeveCandidate
         &&nearest>nearestCore+rootSize*(lowerBodyVertex?0.025:0.045))continue;
       if(lowerBodyVertex&&nearestLeg+rootSize*0.045<nearest&&!lowerSleeveCandidate)continue;
@@ -136,11 +136,11 @@ async function extendArmWeightsOverSurface(dense,allowedInfluences,graph,armSurf
       // Seed a narrow band of the sleeve even when it belongs to the same
       // connected mesh component as the torso. Require the arm chain to be at
       // least as close as the core, so hats and bodice surfaces stay untouched.
-      const coreClearance=Math.max(rootSize*(shoulderRootSeed?0.055:lowerSleeveCandidate?0.16:0.025),
+      const coreClearance=Math.max(rootSize*(shoulderRootSeed?0.035:lowerSleeveCandidate?0.16:0.025),
         lowerSleeveCandidate?extent.y*0.035:0,
-        underarmSleeveCandidate?Math.max(rootSize*0.11,extent.y*0.025):0);
+        underarmSleeveCandidate?Math.max(rootSize*0.07,extent.y*0.018):0);
       if(nearest<=nearestCore+coreClearance){
-        const baseArmAmount=lowerSleeveCandidate?0.90:shoulderRootSeed?0.68:0.72;
+        const baseArmAmount=lowerSleeveCandidate?0.90:shoulderRootSeed?0.54:0.72;
         const amount=baseArmAmount*Math.exp(-0.5*(nearest/activeSeedRadius)**2),offset=vertex*boneCount;
         for(let b=0;b<boneCount;b++)dense[offset+b]*=(1-amount);
         dense[offset+nearestSegment.a]+=amount*(1-nearestT);
@@ -410,7 +410,7 @@ async function generateMeshWeights(entry,bonesByName,rootSize){
       let amount=Math.min(0.3,Math.exp(-(bestGap*bestGap)/(2*sigma*sigma)));
       const shoulderBridge=/Shoulder$/.test(seg.name)&&['chest','neck'].includes(primarySegment.name);
       const shoulderArmBlend=/Shoulder$/.test(seg.name)&&primarySegment.isArmLimb;
-      if(shoulderBridge)amount=Math.min(0.4,Math.max(amount,0.28));
+      if(shoulderBridge)amount=Math.min(0.27,Math.max(amount,0.16));
       else if(shoulderArmBlend)amount=Math.min(0.34,Math.max(amount,0.22));
       else if(primarySegment.isArmLimb!==seg.isArmLimb||/Shoulder$/.test(primarySegment.name)!==/Shoulder$/.test(seg.name))amount=Math.min(amount,0.08);
       dense[offset+seg.a]+=amount*(1-t);dense[offset+seg.b]+=amount*t;
@@ -545,7 +545,7 @@ async function generateMeshWeights(entry,bonesByName,rootSize){
       const distance=Math.hypot(px-shoulder.bx,py-shoulder.by,pz-shoulder.bz);
       if(distance>=shoulderPatchRadius)continue;
       if(!closestArmSegment||!closestArmSegment.name.startsWith(sideName))continue;
-      const shoulderCoreMargin=Math.max(rootSize*0.025,modelExtent.y*0.018);
+      const shoulderCoreMargin=Math.max(rootSize*0.016,modelExtent.y*0.012);
       if(closestArmDistance>closestCoreDistance+shoulderCoreMargin)continue;
       const headJoint=BONE_DEFS.find(bone=>bone.name==='head')?.position;
       if(headJoint&&Math.hypot(px-headJoint.x,py-headJoint.y,pz-headJoint.z)<=Math.max(modelExtent.y*0.12,rootSize*0.08))continue;
@@ -554,7 +554,7 @@ async function generateMeshWeights(entry,bonesByName,rootSize){
       // that comparison was suppressing the shoulder on one side of posed or
       // asymmetric models.
       const shoulderFalloff=THREE.MathUtils.clamp(1-distance/shoulderPatchRadius,0,1);
-      const blend=0.42*shoulderFalloff*shoulderFalloff*(3-2*shoulderFalloff),shoulderBone=shoulder.b,upperArmBone=upperArm.b;
+      const blend=0.34*shoulderFalloff*shoulderFalloff*(3-2*shoulderFalloff),shoulderBone=shoulder.b,upperArmBone=upperArm.b;
       for(let b=0;b<boneCount;b++)dense[offset+b]*=(1-blend);
       dense[offset+shoulderBone]+=blend*0.62;
       dense[offset+upperArmBone]+=blend*0.38;

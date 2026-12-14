@@ -477,7 +477,7 @@ function fitAiPredictionToBasic19(candidates,visibleBounds=null){
     ['head',new THREE.Vector3(center.x,y(.975),center.z)]
   ]);
   for(const [side,prefix] of [[1,'Left'],[-1,'Right']]){
-    const shoulderOffset=Math.min(width*0.20,height*0.135);
+    const shoulderOffset=Math.min(width*0.19,height*0.115);
     const shoulder=new THREE.Vector3(center.x+side*shoulderOffset,y(.87),center.z);
     const endpoint=estimateArmEndpoint(side);
     const wrist=new THREE.Vector3(endpoint.x,endpoint.y,center.z);

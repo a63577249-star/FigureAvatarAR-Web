@@ -6,7 +6,7 @@ import { MTLLoader } from 'three/addons/loaders/MTLLoader.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { createAiSkeletonTools } from './ai-skeleton.js?v=landmark-height-refine-20261214';
-import { createWeightingTools } from './weighting.js?v=torso-surface-ownership-20261211';
+import { createWeightingTools } from './weighting.js?v=shoulder-smoothstep-20261214';
 
 const BONE_DEFS = [
   ['hip','腰',null], ['supine','胴の付け根','hip'], ['chest','胸','supine'],
@@ -509,14 +509,14 @@ function placeStandardRig() {
     bone.surfacePoint=null;bone.surfaceNormal=null;
   };
   at('hip',center.x,y(.46)); at('supine',center.x,y(.61)); at('chest',center.x,y(.75)); at('neck',center.x,y(.88)); at('head',center.x,y(.96));
-  const armReach=Math.min(w*0.49,h*0.36),shoulderOffset=Math.min(w*0.17,h*0.09),legSpacing=Math.min(w*0.09,h*0.04);
+  const armReach=Math.min(w*0.49,h*0.36),shoulderOffset=Math.min(w*0.18,h*0.10),legSpacing=Math.min(w*0.09,h*0.04);
   for (const [side,prefix] of [[1,'Left'],[-1,'Right']]) {
-    const shoulder=new THREE.Vector3(center.x+side*shoulderOffset,y(.78),center.z);
+    const shoulder=new THREE.Vector3(center.x+side*shoulderOffset,y(.81),center.z);
     const wrist=new THREE.Vector3(center.x+side*armReach,y(.54),center.z);
     at(prefix+'Shoulder',shoulder.x,shoulder.y,shoulder.z);
     // Match the shoulder-side arrow tips in the rigging reference: the upper
     // arm point sits early in the sleeve and the elbow stays near the joint.
-    boneByName(prefix+'UpperArm').position=shoulder.clone().lerp(wrist,0.38);
+    boneByName(prefix+'UpperArm').position=shoulder.clone().lerp(wrist,0.28);
     const elbow=shoulder.clone().lerp(wrist,0.55);
     at(prefix+'Elbow',elbow.x,elbow.y,elbow.z);
     at(prefix+'Wrist',wrist.x,wrist.y,wrist.z);
@@ -1039,17 +1039,17 @@ function placeMobileFallbackRig(){
   // Wide sleeves and hats can dominate the model bounds. Use the same
   // height-limited arm reach as the regular 19-joint placement instead of
   // putting wrists at the outer edge of the costume.
-  const armReach=Math.min(w*0.44,h*0.32),shoulderOffset=Math.min(w*0.15,h*0.08);
+  const armReach=Math.min(w*0.44,h*0.32),shoulderOffset=Math.min(w*0.16,h*0.09);
   const legSpacing=Math.min(w*0.09,h*0.04);
   const set=(name,px,py)=>{const bone=boneByName(name);bone.position=new THREE.Vector3(px,py,center.z);};
   // Keep mobile fallback at the same body-relative heights as the standard
   // 19-joint rig so its central landmarks do not fall below the torso.
   set('hip',center.x,y(.46));set('supine',center.x,y(.61));set('chest',center.x,y(.75));set('neck',center.x,y(.88));set('head',center.x,y(.96));
   for(const [side,prefix] of [[1,'Left'],[-1,'Right']]){
-    const shoulder=new THREE.Vector3(center.x+side*shoulderOffset,y(.76),center.z);
+    const shoulder=new THREE.Vector3(center.x+side*shoulderOffset,y(.79),center.z);
     const wrist=new THREE.Vector3(center.x+side*armReach,y(.54),center.z);
     boneByName(prefix+'Shoulder').position=shoulder;
-    boneByName(prefix+'UpperArm').position=shoulder.clone().lerp(wrist,0.38);
+    boneByName(prefix+'UpperArm').position=shoulder.clone().lerp(wrist,0.28);
     boneByName(prefix+'Elbow').position=shoulder.clone().lerp(wrist,0.55);
     boneByName(prefix+'Wrist').position=wrist;
     set(prefix+'UpperLeg',center.x+side*legSpacing,y(.40));
@@ -1158,7 +1158,7 @@ async function estimateMobileTemplateRig(){
     const fittedShoulder=refine(shoulder,`${prefix}Shoulder`,0.12);
     const fittedElbow=refine(elbow,`${prefix}Elbow`,0.58);
     const fittedWrist=refine(wrist,`${prefix}Wrist`,0.78);
-    return {shoulder:fittedShoulder,upperArm:fittedShoulder.clone().lerp(fittedElbow,0.52),elbow:fittedElbow,wrist:fittedWrist};
+    return {shoulder:fittedShoulder,upperArm:fittedShoulder.clone().lerp(fittedElbow,0.5),elbow:fittedElbow,wrist:fittedWrist};
   };
   const leftArm=refineMobileArm(1,'Left',leftShoulder,leftElbow,leftWrist);
   const rightArm=refineMobileArm(-1,'Right',rightShoulder,rightElbow,rightWrist);

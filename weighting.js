@@ -549,7 +549,8 @@ async function generateMeshWeights(entry,bonesByName,rootSize){
       // reject it merely because the chest segment is geometrically closer;
       // that comparison was suppressing the shoulder on one side of posed or
       // asymmetric models.
-      const blend=0.42*(1-distance/shoulderPatchRadius)**1.2,shoulderBone=shoulder.b,upperArmBone=upperArm.b;
+      const shoulderFalloff=THREE.MathUtils.clamp(1-distance/shoulderPatchRadius,0,1);
+      const blend=0.42*shoulderFalloff*shoulderFalloff*(3-2*shoulderFalloff),shoulderBone=shoulder.b,upperArmBone=upperArm.b;
       for(let b=0;b<boneCount;b++)dense[offset+b]*=(1-blend);
       dense[offset+shoulderBone]+=blend*0.62;
       dense[offset+upperArmBone]+=blend*0.38;

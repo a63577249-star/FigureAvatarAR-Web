@@ -477,14 +477,14 @@ function fitAiPredictionToBasic19(candidates,visibleBounds=null){
     ['head',new THREE.Vector3(center.x,y(.975),center.z)]
   ]);
   for(const [side,prefix] of [[1,'Left'],[-1,'Right']]){
-    const shoulderOffset=Math.min(width*0.17,height*0.09);
-    const shoulder=new THREE.Vector3(center.x+side*shoulderOffset,y(.86),center.z);
+    const shoulderOffset=Math.min(width*0.18,height*0.10);
+    const shoulder=new THREE.Vector3(center.x+side*shoulderOffset,y(.87),center.z);
     const endpoint=estimateArmEndpoint(side);
     const wrist=new THREE.Vector3(endpoint.x,endpoint.y,center.z);
     targetByName.set(`${prefix}Shoulder`,shoulder);
     // Place the intermediate joints near the shoulder-side arrow tips in the
     // rigging reference, keeping the elbow out of the forearm.
-    targetByName.set(`${prefix}UpperArm`,shoulder.clone().lerp(wrist,0.38));
+    targetByName.set(`${prefix}UpperArm`,shoulder.clone().lerp(wrist,0.28));
     targetByName.set(`${prefix}Elbow`,shoulder.clone().lerp(wrist,0.55));
     targetByName.set(`${prefix}Wrist`,wrist);
     targetByName.set(`${prefix}UpperLeg`,new THREE.Vector3(center.x+side*legSpacing,y(.40),center.z));

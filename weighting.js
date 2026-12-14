@@ -453,7 +453,7 @@ async function generateMeshWeights(entry,bonesByName,rootSize){
   }
   // Reapply a compact shoulder patch after surface smoothing so the shoulder
   // seam cannot be averaged back into the chest weights.
-  const shoulderPatchRadius=Math.max(rootSize*0.14,modelExtent.y*0.11);
+  const shoulderPatchRadius=Math.max(rootSize*0.18,modelExtent.y*0.13);
   const armBoneIndices=new Set(BONE_DEFS.map((bone,index)=>/^(Left|Right)(Shoulder|UpperArm|Elbow|Wrist)$/.test(bone.name)?index:-1).filter(index=>index>=0));
   const lowerBodyArmClearance=Math.max(rootSize*0.055,modelExtent.y*0.05);
   const lowerBodyCoreMargin=Math.max(rootSize*0.025,modelExtent.y*0.02);
@@ -555,7 +555,7 @@ async function generateMeshWeights(entry,bonesByName,rootSize){
       // that comparison was suppressing the shoulder on one side of posed or
       // asymmetric models.
       const shoulderFalloff=THREE.MathUtils.clamp(1-distance/shoulderPatchRadius,0,1);
-      const blend=0.40*shoulderFalloff*shoulderFalloff*(3-2*shoulderFalloff),shoulderBone=shoulder.b,upperArmBone=upperArm.b;
+      const blend=0.28*shoulderFalloff*shoulderFalloff*(3-2*shoulderFalloff),shoulderBone=shoulder.b,upperArmBone=upperArm.b;
       for(let b=0;b<boneCount;b++)dense[offset+b]*=(1-blend);
       dense[offset+shoulderBone]+=blend*0.62;
       dense[offset+upperArmBone]+=blend*0.38;
@@ -679,6 +679,7 @@ function unifyAdjacentMeshSeamWeights(entries,boneCount,rootSize){
   const indexByName=new Map(BONE_DEFS.map((bone,index)=>[bone.name,index]));
   const armIndices=new Set(BONE_DEFS.map((bone,index)=>/^(Left|Right)(Shoulder|UpperArm|Elbow|Wrist)$/.test(bone.name)?index:-1).filter(index=>index>=0));
   const torsoInfluenceIndices=new Set(['hip','supine','chest','neck'].map(name=>indexByName.get(name)).filter(index=>index!=null));
+  const legInfluenceIndices=new Set(BONE_DEFS.map((bone,index)=>/^(Left|Right)(UpperLeg|Knee|Ankle)$/.test(bone.name)?index:-1).filter(index=>index>=0));
   const armRoleByIndex=new Map(BONE_DEFS.map((bone,index)=>{
     const match=/^(Left|Right)(Shoulder|UpperArm|Elbow|Wrist)$/.exec(bone.name);
     return match?[index,match[2]]:null;
@@ -768,6 +769,29 @@ function unifyAdjacentMeshSeamWeights(entries,boneCount,rootSize){
     for(let vertex=0;vertex<positions.length/3;vertex++){
       if(protectedVertices.get(entry)?.has(vertex))continue;
       const x=positions[vertex*3],y=positions[vertex*3+1],z=positions[vertex*3+2];
+      const nearestLegInfo=closestBoneLink(x,y,z,legLinks);
+      const legSide=nearestLegInfo.name?.startsWith('Left')?'Left':nearestLegInfo.name?.startsWith('Right')?'Right':null;
+      const legRoot=BONE_DEFS[indexByName.get(`${legSide}UpperLeg`)];
+      const outsideLegColumn=legSide&&legRoot?.position
+        &&Math.abs(x-legRoot.position.x)>Math.max(height*0.10,extent.x*0.16)
+        &&y<hipY-height*0.025&&y>bounds.min.y+height*0.08;
+      if(outsideLegColumn){
+        const hipIndex=indexByName.get('hip');let removed=0;
+        for(let slot=0;slot<4;slot++){
+          const at=vertex*4+slot;
+          if(legInfluenceIndices.has(index.array[at])){removed+=weight.array[at];weight.array[at]=0;}
+        }
+        if(hipIndex!=null&&removed>0){
+          let hipSlot=-1;for(let slot=0;slot<4;slot++)if(index.array[vertex*4+slot]===hipIndex){hipSlot=slot;break;}
+          if(hipSlot>=0)weight.array[vertex*4+hipSlot]+=removed;
+          else{
+            let empty=-1;for(let slot=0;slot<4;slot++)if(weight.array[vertex*4+slot]<=1e-8){empty=slot;break;}
+            if(empty>=0){index.array[vertex*4+empty]=hipIndex;weight.array[vertex*4+empty]=removed;}
+          }
+          let sum=0;for(let slot=0;slot<4;slot++)sum+=weight.array[vertex*4+slot];
+          if(sum>1e-8)for(let slot=0;slot<4;slot++)weight.array[vertex*4+slot]/=sum;
+        }
+      }
       let hasArmInfluence=false;
       for(let slot=0;slot<4;slot++)if(armIndices.has(index.array[vertex*4+slot])&&weight.array[vertex*4+slot]>1e-7){hasArmInfluence=true;break;}
       let armSideInfo=null,armOwner=null;

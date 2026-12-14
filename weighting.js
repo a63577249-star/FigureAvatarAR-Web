@@ -773,7 +773,8 @@ function unifyAdjacentMeshSeamWeights(entries,boneCount,rootSize){
       const legSide=nearestLegInfo.name?.startsWith('Left')?'Left':nearestLegInfo.name?.startsWith('Right')?'Right':null;
       const legRoot=BONE_DEFS[indexByName.get(`${legSide}UpperLeg`)];
       const outsideLegColumn=legSide&&legRoot?.position
-        &&Math.abs(x-legRoot.position.x)>Math.max(height*0.10,extent.x*0.16)
+        &&(Math.abs(x-legRoot.position.x)>Math.max(height*0.10,extent.x*0.16)
+          ||nearestLegInfo.distance>Math.max(height*0.09,extent.x*0.14))
         &&y<hipY-height*0.025&&y>bounds.min.y+height*0.08;
       if(outsideLegColumn){
         const hipIndex=indexByName.get('hip');let removed=0;
@@ -923,7 +924,8 @@ function unifyAdjacentMeshSeamWeights(entries,boneCount,rootSize){
       const legSide=nearestLeg.name?.startsWith('Left')?'Left':nearestLeg.name?.startsWith('Right')?'Right':null;
       const upperLeg=legSide?BONE_DEFS[indexByName.get(`${legSide}UpperLeg`)]:null;
       if(upperLeg?.position&&y<hipY-height*0.025&&y>bounds.min.y+height*0.08
-        &&Math.abs(x-upperLeg.position.x)>Math.max(height*0.11,extent.x*0.20)){
+        &&(Math.abs(x-upperLeg.position.x)>Math.max(height*0.10,extent.x*0.16)
+          ||nearestLeg.distance>Math.max(height*0.09,extent.x*0.14))){
         const hipIndex=indexByName.get('hip');let transferred=0;
         for(let slot=0;slot<4;slot++)if(legInfluenceIndices.has(index.array[offset+slot])){
           transferred+=weight.array[offset+slot];weight.array[offset+slot]=0;
@@ -945,7 +947,7 @@ function unifyAdjacentMeshSeamWeights(entries,boneCount,rootSize){
       const radius=Math.max(height*0.17,rootSize*0.12);
       if(shoulderDistance>=radius)continue;
       const falloff=THREE.MathUtils.clamp(1-shoulderDistance/radius,0,1);
-      const blend=0.26*falloff*falloff*(3-2*falloff),shoulderIndex=indexByName.get(shoulder.name),upperArmIndex=indexByName.get(upperArm.name);
+      const blend=0.48*falloff*falloff*(3-2*falloff),shoulderIndex=indexByName.get(shoulder.name),upperArmIndex=indexByName.get(upperArm.name);
       for(let slot=0;slot<4;slot++)weight.array[offset+slot]*=(1-blend);
       const addInfluence=(boneIndex,amount)=>{
         for(let slot=0;slot<4;slot++)if(index.array[offset+slot]===boneIndex){weight.array[offset+slot]+=amount;return;}

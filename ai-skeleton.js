@@ -487,8 +487,8 @@ function fitAiPredictionToBasic19(candidates,visibleBounds=null){
     targetByName.set(`${prefix}UpperArm`,shoulder.clone().lerp(wrist,0.28));
     targetByName.set(`${prefix}Elbow`,shoulder.clone().lerp(wrist,0.55));
     targetByName.set(`${prefix}Wrist`,wrist);
-    targetByName.set(`${prefix}UpperLeg`,new THREE.Vector3(center.x+side*legSpacing,y(.44),center.z));
-    targetByName.set(`${prefix}Knee`,new THREE.Vector3(center.x+side*legSpacing,y(.25),center.z));
+    targetByName.set(`${prefix}UpperLeg`,new THREE.Vector3(center.x+side*legSpacing,y(.54),center.z));
+    targetByName.set(`${prefix}Knee`,new THREE.Vector3(center.x+side*legSpacing,y(.28),center.z));
     targetByName.set(`${prefix}Ankle`,new THREE.Vector3(center.x+side*legSpacing,y(.05),center.z));
   }
   const bones=TEMPLATE_BONES.map(bone=>({...bone,position:null,surfacePoint:null,surfaceNormal:null,bone:null,marker:null}));

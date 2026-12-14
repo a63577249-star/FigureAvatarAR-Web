@@ -565,10 +565,10 @@ async function generateMeshWeights(entry,bonesByName,rootSize){
       const knee=BONE_DEFS.find(bone=>bone.name===`${sideName}Knee`);
       if(!knee?.position)continue;
       const distance=Math.hypot(px-knee.position.x,py-knee.position.y,pz-knee.position.z);
-      const kneeRadius=Math.max(modelExtent.y*0.045,rootSize*0.05);
+      const kneeRadius=Math.max(modelExtent.y*0.07,rootSize*0.065);
       if(distance>=kneeRadius)continue;
       const kneeFalloff=THREE.MathUtils.clamp(1-distance/kneeRadius,0,1);
-      const blend=0.28*kneeFalloff*kneeFalloff*(3-2*kneeFalloff),kneeIndex=indexByName.get(knee.name);
+      const blend=0.52*kneeFalloff*kneeFalloff*(3-2*kneeFalloff),kneeIndex=indexByName.get(knee.name);
       for(let b=0;b<boneCount;b++)dense[offset+b]*=(1-blend);
       dense[offset+kneeIndex]+=blend;
       normalizeWeights(dense,offset,boneCount);

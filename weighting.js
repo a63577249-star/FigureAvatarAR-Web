@@ -561,16 +561,25 @@ async function generateMeshWeights(entry,bonesByName,rootSize){
       dense[offset+upperArmBone]+=blend*0.38;
       normalizeWeights(dense,offset,boneCount);
     }
+    // Give both legs a smooth transition at the knee: thigh-only influence
+    // above it, lower-leg influence below it, with a narrow blended hinge.
     for(const sideName of ['Left','Right']){
-      const knee=BONE_DEFS.find(bone=>bone.name===`${sideName}Knee`);
-      if(!knee?.position)continue;
-      const distance=Math.hypot(px-knee.position.x,py-knee.position.y,pz-knee.position.z);
-      const kneeRadius=Math.max(modelExtent.y*0.07,rootSize*0.065);
-      if(distance>=kneeRadius)continue;
-      const kneeFalloff=THREE.MathUtils.clamp(1-distance/kneeRadius,0,1);
-      const blend=0.52*kneeFalloff*kneeFalloff*(3-2*kneeFalloff),kneeIndex=indexByName.get(knee.name);
-      for(let b=0;b<boneCount;b++)dense[offset+b]*=(1-blend);
-      dense[offset+kneeIndex]+=blend;
+      const upperLeg=BONE_DEFS.find(bone=>bone.name===`${sideName}UpperLeg`),knee=BONE_DEFS.find(bone=>bone.name===`${sideName}Knee`),ankle=BONE_DEFS.find(bone=>bone.name===`${sideName}Ankle`);
+      if(!upperLeg?.position||!knee?.position||!ankle?.position)continue;
+      const axisX=ankle.position.x-upperLeg.position.x,axisY=ankle.position.y-upperLeg.position.y,axisZ=ankle.position.z-upperLeg.position.z;
+      const axisLength=Math.hypot(axisX,axisY,axisZ);if(axisLength<1e-8)continue;
+      const nx=axisX/axisLength,ny=axisY/axisLength,nz=axisZ/axisLength;
+      const relX=px-knee.position.x,relY=py-knee.position.y,relZ=pz-knee.position.z;
+      const along=relX*nx+relY*ny+relZ*nz;
+      const radial=Math.hypot(relX-nx*along,relY-ny*along,relZ-nz*along);
+      const jointRadius=Math.max(modelExtent.y*0.075,rootSize*0.065);
+      if(radial>jointRadius||Math.abs(along)>jointRadius*1.8)continue;
+      const transition=Math.max(modelExtent.y*0.025,axisLength*0.045);
+      const distalFactor=THREE.MathUtils.smoothstep(along,-transition,transition);
+      const upperLegIndex=indexByName.get(upperLeg.name),kneeIndex=indexByName.get(knee.name);
+      const thigh=dense[offset+upperLegIndex],calf=dense[offset+kneeIndex];
+      dense[offset+upperLegIndex]=(thigh+calf)*(1-distalFactor);
+      dense[offset+kneeIndex]=(thigh+calf)*distalFactor;
       normalizeWeights(dense,offset,boneCount);
     }
   }

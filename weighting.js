@@ -453,7 +453,7 @@ async function generateMeshWeights(entry,bonesByName,rootSize){
   }
   // Reapply a compact shoulder patch after surface smoothing so the shoulder
   // seam cannot be averaged back into the chest weights.
-  const shoulderPatchRadius=Math.max(rootSize*0.12,modelExtent.y*0.10);
+  const shoulderPatchRadius=Math.max(rootSize*0.14,modelExtent.y*0.11);
   const armBoneIndices=new Set(BONE_DEFS.map((bone,index)=>/^(Left|Right)(Shoulder|UpperArm|Elbow|Wrist)$/.test(bone.name)?index:-1).filter(index=>index>=0));
   const lowerBodyArmClearance=Math.max(rootSize*0.055,modelExtent.y*0.05);
   const lowerBodyCoreMargin=Math.max(rootSize*0.025,modelExtent.y*0.02);
@@ -545,7 +545,7 @@ async function generateMeshWeights(entry,bonesByName,rootSize){
       const distance=Math.hypot(px-shoulder.bx,py-shoulder.by,pz-shoulder.bz);
       if(distance>=shoulderPatchRadius)continue;
       if(!closestArmSegment||!closestArmSegment.name.startsWith(sideName))continue;
-      const shoulderCoreMargin=Math.max(rootSize*0.016,modelExtent.y*0.012);
+      const shoulderCoreMargin=Math.max(rootSize*0.035,modelExtent.y*0.02);
       if(closestArmDistance>closestCoreDistance+shoulderCoreMargin)continue;
       const headJoint=BONE_DEFS.find(bone=>bone.name==='head')?.position;
       if(headJoint&&Math.hypot(px-headJoint.x,py-headJoint.y,pz-headJoint.z)<=Math.max(modelExtent.y*0.12,rootSize*0.08))continue;
@@ -554,7 +554,7 @@ async function generateMeshWeights(entry,bonesByName,rootSize){
       // that comparison was suppressing the shoulder on one side of posed or
       // asymmetric models.
       const shoulderFalloff=THREE.MathUtils.clamp(1-distance/shoulderPatchRadius,0,1);
-      const blend=0.34*shoulderFalloff*shoulderFalloff*(3-2*shoulderFalloff),shoulderBone=shoulder.b,upperArmBone=upperArm.b;
+      const blend=0.40*shoulderFalloff*shoulderFalloff*(3-2*shoulderFalloff),shoulderBone=shoulder.b,upperArmBone=upperArm.b;
       for(let b=0;b<boneCount;b++)dense[offset+b]*=(1-blend);
       dense[offset+shoulderBone]+=blend*0.62;
       dense[offset+upperArmBone]+=blend*0.38;

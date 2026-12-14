@@ -6,7 +6,7 @@ import { MTLLoader } from 'three/addons/loaders/MTLLoader.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { createAiSkeletonTools } from './ai-skeleton.js?v=landmark-height-refine-20261214';
-import { createWeightingTools } from './weighting.js?v=shoulder-seam-deform-20261214';
+import { createWeightingTools } from './weighting.js?v=shoulder-range-knee-placement-20261214';
 
 const BONE_DEFS = [
   ['hip','腰',null], ['supine','胴の付け根','hip'], ['chest','胸','supine'],
@@ -508,7 +508,7 @@ function placeStandardRig() {
     bone.position=new THREE.Vector3(px,py,pz);
     bone.surfacePoint=null;bone.surfaceNormal=null;
   };
-  at('hip',center.x,y(.46)); at('supine',center.x,y(.61)); at('chest',center.x,y(.75)); at('neck',center.x,y(.88)); at('head',center.x,y(.96));
+  at('hip',center.x,y(.50)); at('supine',center.x,y(.63)); at('chest',center.x,y(.75)); at('neck',center.x,y(.88)); at('head',center.x,y(.96));
   const armReach=Math.min(w*0.49,h*0.36),shoulderOffset=Math.min(w*0.19,h*0.115),legSpacing=Math.min(w*0.09,h*0.04);
   for (const [side,prefix] of [[1,'Left'],[-1,'Right']]) {
     const shoulder=new THREE.Vector3(center.x+side*shoulderOffset,y(.81),center.z);
@@ -520,9 +520,9 @@ function placeStandardRig() {
     const elbow=shoulder.clone().lerp(wrist,0.55);
     at(prefix+'Elbow',elbow.x,elbow.y,elbow.z);
     at(prefix+'Wrist',wrist.x,wrist.y,wrist.z);
-    at(prefix+'UpperLeg',center.x+side*legSpacing,y(.40));
-    at(prefix+'Knee',center.x+side*legSpacing,y(.18));
-    at(prefix+'Ankle',center.x+side*legSpacing,y(.03));
+    at(prefix+'UpperLeg',center.x+side*legSpacing,y(.44));
+    at(prefix+'Knee',center.x+side*legSpacing,y(.23));
+    at(prefix+'Ankle',center.x+side*legSpacing,y(.05));
   }
   updateMarkers();
   renderBoneList();
@@ -1044,7 +1044,7 @@ function placeMobileFallbackRig(){
   const set=(name,px,py)=>{const bone=boneByName(name);bone.position=new THREE.Vector3(px,py,center.z);};
   // Keep mobile fallback at the same body-relative heights as the standard
   // 19-joint rig so its central landmarks do not fall below the torso.
-  set('hip',center.x,y(.46));set('supine',center.x,y(.61));set('chest',center.x,y(.75));set('neck',center.x,y(.88));set('head',center.x,y(.96));
+  set('hip',center.x,y(.50));set('supine',center.x,y(.63));set('chest',center.x,y(.75));set('neck',center.x,y(.88));set('head',center.x,y(.96));
   for(const [side,prefix] of [[1,'Left'],[-1,'Right']]){
     const shoulder=new THREE.Vector3(center.x+side*shoulderOffset,y(.79),center.z);
     const wrist=new THREE.Vector3(center.x+side*armReach,y(.54),center.z);
@@ -1052,9 +1052,9 @@ function placeMobileFallbackRig(){
     boneByName(prefix+'UpperArm').position=shoulder.clone().lerp(wrist,0.28);
     boneByName(prefix+'Elbow').position=shoulder.clone().lerp(wrist,0.55);
     boneByName(prefix+'Wrist').position=wrist;
-    set(prefix+'UpperLeg',center.x+side*legSpacing,y(.40));
-    set(prefix+'Knee',center.x+side*legSpacing,y(.18));
-    set(prefix+'Ankle',center.x+side*legSpacing,y(.03));
+    set(prefix+'UpperLeg',center.x+side*legSpacing,y(.44));
+    set(prefix+'Knee',center.x+side*legSpacing,y(.23));
+    set(prefix+'Ankle',center.x+side*legSpacing,y(.05));
   }
 }
 

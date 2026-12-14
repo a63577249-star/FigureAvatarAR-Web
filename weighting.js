@@ -576,7 +576,8 @@ async function generateMeshWeights(entry,bonesByName,rootSize){
       if(radial>jointRadius||Math.abs(along)>jointRadius*1.8
         ||coreDistance+modelExtent.y*0.02<radial)continue;
       const transition=Math.max(modelExtent.y*0.025,axisLength*0.045);
-      const distalFactor=THREE.MathUtils.smoothstep(along,-transition,transition);
+      const hingeT=THREE.MathUtils.clamp((along+transition)/(2*transition),0,1);
+      const distalFactor=hingeT*hingeT*(3-2*hingeT);
       const upperLegIndex=indexByName.get(upperLeg.name),kneeIndex=indexByName.get(knee.name);
       const thigh=dense[offset+upperLegIndex],calf=dense[offset+kneeIndex];
       dense[offset+upperLegIndex]=(thigh+calf)*(1-distalFactor);

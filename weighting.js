@@ -572,9 +572,15 @@ async function generateMeshWeights(entry,bonesByName,rootSize){
       const relX=px-knee.position.x,relY=py-knee.position.y,relZ=pz-knee.position.z;
       const along=relX*nx+relY*ny+relZ*nz;
       const radial=Math.hypot(relX-nx*along,relY-ny*along,relZ-nz*along);
+      let nearestCoreDistance=Infinity;
+      for(const segment of segmentData)if(segment.isCore&&!segment.isArmInfluence){
+        const dx=px-segment.ax,dy=py-segment.ay,dz=pz-segment.az;
+        const t=segment.lengthSq>1e-12?THREE.MathUtils.clamp((dx*segment.abx+dy*segment.aby+dz*segment.abz)/segment.lengthSq,0,1):0;
+        nearestCoreDistance=Math.min(nearestCoreDistance,Math.hypot(px-(segment.ax+segment.abx*t),py-(segment.ay+segment.aby*t),pz-(segment.az+segment.abz*t)));
+      }
       const jointRadius=Math.max(modelExtent.y*0.055,modelExtent.x*0.035);
       if(radial>jointRadius||Math.abs(along)>jointRadius*1.8
-        ||coreDistance+modelExtent.y*0.02<radial)continue;
+        ||nearestCoreDistance+modelExtent.y*0.02<radial)continue;
       const transition=Math.max(modelExtent.y*0.025,axisLength*0.045);
       const hingeT=THREE.MathUtils.clamp((along+transition)/(2*transition),0,1);
       const distalFactor=hingeT*hingeT*(3-2*hingeT);

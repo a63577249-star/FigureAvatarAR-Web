@@ -963,18 +963,10 @@ function unifyAdjacentMeshSeamWeights(entries,boneCount,rootSize){
       if(y<hipY-height*0.025&&y>bounds.min.y+height*0.08){
         const hipIndex=indexByName.get('hip');
         for(const legSide of ['Left','Right']){
-          let sideDistance=Infinity,sideColumnDistance=Infinity;
-          for(const link of legLinksBySide.get(legSide)){
-            const dx=link.b.x-link.a.x,dy=link.b.y-link.a.y,dz=link.b.z-link.a.z,lengthSq=dx*dx+dy*dy+dz*dz;
-            const t=lengthSq>1e-12?THREE.MathUtils.clamp(((x-link.a.x)*dx+(y-link.a.y)*dy+(z-link.a.z)*dz)/lengthSq,0,1):0;
-            const cx=link.a.x+dx*t,cy=link.a.y+dy*t,cz=link.a.z+dz*t;
-            sideDistance=Math.min(sideDistance,Math.hypot(x-cx,y-cy,z-cz));
-            sideColumnDistance=Math.min(sideColumnDistance,Math.hypot(x-cx,z-cz));
-          }
+          const sideDistance=distanceToLinks(x,y,z,legLinksBySide.get(legSide));
           const coreDistance=distanceToLinks(x,y,z,coreLinks);
-          const allowedDistance=Math.max(height*0.065,extent.x*0.06);
-          if(sideDistance<=allowedDistance&&sideColumnDistance<=Math.max(height*0.075,extent.x*0.07)
-            &&sideDistance+height*0.025<coreDistance)continue;
+          const allowedDistance=Math.max(height*0.085,extent.x*0.08);
+          if(sideDistance<=allowedDistance&&sideDistance+height*0.025<coreDistance)continue;
           let removed=0;
           for(let slot=0;slot<4;slot++){
             const at=offset+slot;

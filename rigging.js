@@ -5,7 +5,7 @@ import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
 import { MTLLoader } from 'three/addons/loaders/MTLLoader.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
-import { createAiSkeletonTools } from './ai-skeleton.js?v=landmark-height-refine-20261214';
+import { createAiSkeletonTools } from './ai-skeleton.js?v=post-ai-leg-constraints-20261214';
 import { createWeightingTools } from './weighting.js?v=hip-horizontal-knee-up-20261214';
 
 const BONE_DEFS = [
@@ -1137,9 +1137,11 @@ async function estimateMobileTemplateRig(){
   const leftHip=pick(23,'LeftUpperLeg'),rightHip=pick(24,'RightUpperLeg');
   const hipY=(leftHip.y+rightHip.y)*0.5;leftHip.y=hipY;rightHip.y=hipY;
   const leftKnee=pick(25,'LeftKnee'),rightKnee=pick(26,'RightKnee');
-  leftKnee.y+=size.y*0.025;rightKnee.y+=size.y*0.025;
+  leftKnee.y=Math.max(leftKnee.y+size.y*0.025,bounds.min.y+size.y*0.28);
+  rightKnee.y=Math.max(rightKnee.y+size.y*0.025,bounds.min.y+size.y*0.28);
   const leftAnkle=pick(27,'LeftAnkle'),rightAnkle=pick(28,'RightAnkle');
   const chest=midpoint(leftShoulder,rightShoulder),hip=midpoint(leftHip,rightHip),nose=pick(0,'head');
+  leftHip.y=hip.y;rightHip.y=hip.y;leftHip.z=hip.z;rightHip.z=hip.z;
   chest.y+=size.y*0.025;
   // Pose Lite can mistake a wide sleeve or torso edge for an elbow/wrist and
   // collapse one arm toward the chest. Blend its 2D result with the model

@@ -519,6 +519,23 @@ function fitAiPredictionToBasic19(candidates,visibleBounds=null){
       matched++;
     }
   }
+  // Reapply the leg landmarks after candidate matching: small AI offsets must
+  // not tilt the hip-to-thigh roots or lower the knees again.
+  const boneByName=new Map(bones.map(bone=>[bone.name,bone]));
+  const hip=boneByName.get('hip');
+  if(hip){
+    for(const [side,prefix] of [[1,'Left'],[-1,'Right']]){
+      const upperLeg=boneByName.get(`${prefix}UpperLeg`),knee=boneByName.get(`${prefix}Knee`),ankle=boneByName.get(`${prefix}Ankle`);
+      if(upperLeg){
+        const lateral=Math.max(Math.abs(upperLeg.position.x-center.x),legSpacing);
+        upperLeg.position.set(center.x+side*lateral,hip.position.y,hip.position.z);
+      }
+      if(knee){
+        knee.position.y=Math.max(knee.position.y,y(.28));
+        if(upperLeg&&ankle){knee.position.x=(upperLeg.position.x+ankle.position.x)*0.5;knee.position.z=(upperLeg.position.z+ankle.position.z)*0.5;}
+      }
+    }
+  }
   return {bones,matched};
 }
   return {predictAiSkeleton,buildAiBoneDefs,fitAiPredictionToBasic19};

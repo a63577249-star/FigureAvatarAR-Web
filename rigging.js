@@ -5,7 +5,7 @@ import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
 import { MTLLoader } from 'three/addons/loaders/MTLLoader.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
-import { createAiSkeletonTools } from './ai-skeleton.js?v=post-ai-leg-constraints-20261214';
+import { createAiSkeletonTools } from './ai-skeleton.js?v=model-fetch-diagnostics-20261217';
 import { createWeightingTools } from './weighting.js?v=final-knee-side-ownership-20261217';
 
 const BONE_DEFS = [

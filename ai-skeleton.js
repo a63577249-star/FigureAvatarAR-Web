@@ -131,6 +131,20 @@ function allowedAiToken(logits,coordinateCount,branchCoordinatesRemaining,hasCoo
 }
 
 async function loadAiSessions(ort,executionProvider='webgpu',useCpuEncoder=false,stage='all'){
+  const fetchModel=async url=>{
+    for(let attempt=0;attempt<3;attempt++){
+      try{
+        const response=await fetch(url);
+        if(!response.ok&&response.status>=500&&attempt<2){await new Promise(resolve=>setTimeout(resolve,1000*(attempt+1)));continue;}
+        if(!response.ok)throw new Error(`${url.split('/').pop()}の取得に失敗しました（HTTP ${response.status}）。`);
+        return await response.arrayBuffer();
+      }catch(error){
+        if(!(error instanceof TypeError))throw error;
+        if(attempt===2)throw new Error(`${url.split('/').pop()}を取得できません。通信または配信元への接続を確認してください。`);
+        await new Promise(resolve=>setTimeout(resolve,1000*(attempt+1)));
+      }
+    }
+  };
   const encoderExecutionProvider=useCpuEncoder?'wasm':executionProvider;
   // The tiny token embedding graph can trigger WebGPU's minimum uniform-buffer
   // alignment error on iOS. Keep it on WASM along with the encoder on mobile.
@@ -148,9 +162,7 @@ async function loadAiSessions(ort,executionProvider='webgpu',useCpuEncoder=false
   };
   const createSession=async(modelName,externalDataName=null,sessionProvider=executionProvider,keepOutputsOnGpu=false)=>{
     setStatus(`AIモデルを取得しています: ${modelName}${externalDataName?' と外部データ':''}…`);
-    const modelResponse=await fetch(base+modelName);
-    if(!modelResponse.ok)throw new Error(`${modelName}の取得に失敗しました（HTTP ${modelResponse.status}）。`);
-    let modelBytes=new Uint8Array(await modelResponse.arrayBuffer());
+    let modelBytes=new Uint8Array(await fetchModel(base+modelName));
     const providerOptions=sessionProvider==='webgpu'&&useCpuEncoder&&keepOutputsOnGpu
       // Keep ORT's bucketed storage buffers: disabling them can leave zero-length
       // KV-cache inputs backed by a 1-byte buffer, below WebGPU's 32-byte binding minimum.
@@ -160,9 +172,7 @@ async function loadAiSessions(ort,executionProvider='webgpu',useCpuEncoder=false
     if(keepOutputsOnGpu)sessionOptions.preferredOutputLocation='gpu-buffer';
     let externalData=null;
     if(externalDataName){
-      const dataResponse=await fetch(base+externalDataName);
-      if(!dataResponse.ok)throw new Error(`${externalDataName}の取得に失敗しました（HTTP ${dataResponse.status}）。`);
-      externalData=new Uint8Array(await dataResponse.arrayBuffer());
+      externalData=new Uint8Array(await fetchModel(base+externalDataName));
       sessionOptions.externalData=[{
         path:externalDataName,
         data:externalData

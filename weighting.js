@@ -586,8 +586,11 @@ async function generateMeshWeights(entry,bonesByName,rootSize){
       const distalFactor=hingeT*hingeT*(3-2*hingeT);
       const upperLegIndex=indexByName.get(upperLeg.name),kneeIndex=indexByName.get(knee.name);
       const thigh=dense[offset+upperLegIndex],calf=dense[offset+kneeIndex];
-      dense[offset+upperLegIndex]=(thigh+calf)*(1-distalFactor);
-      dense[offset+kneeIndex]=(thigh+calf)*distalFactor;
+      const edgeT=THREE.MathUtils.clamp((radial/jointRadius-0.65)/0.35,0,1);
+      const axialT=THREE.MathUtils.clamp((Math.abs(along)/jointRadius-1.2)/0.6,0,1);
+      const strength=(1-edgeT*edgeT*(3-2*edgeT))*(1-axialT*axialT*(3-2*axialT));
+      dense[offset+upperLegIndex]=thigh*(1-strength)+(thigh+calf)*(1-distalFactor)*strength;
+      dense[offset+kneeIndex]=calf*(1-strength)+(thigh+calf)*distalFactor*strength;
       normalizeWeights(dense,offset,boneCount);
     }
   }
@@ -756,6 +759,29 @@ function unifyAdjacentMeshSeamWeights(entries,boneCount,rootSize){
     }
     return {distance:best,name};
   };
+  const smoothRange=(value,low,high)=>{
+    const t=THREE.MathUtils.clamp((value-low)/(high-low),0,1);
+    return t*t*(3-2*t);
+  };
+  // Merge duplicate indices before retaining the strongest four influences.
+  // Replacing a slot's bone must also discard that slot's previous weight.
+  const readInfluences=(index,weight,offset)=>{
+    const values=new Map();
+    for(let slot=0;slot<4;slot++){
+      const bone=index.array[offset+slot],value=weight.array[offset+slot];
+      if(value>1e-8)values.set(bone,(values.get(bone)||0)+value);
+    }
+    return values;
+  };
+  const writeInfluences=(index,weight,offset,values)=>{
+    const top=[...values].filter(([,value])=>value>1e-8).sort((a,b)=>b[1]-a[1]).slice(0,4);
+    const sum=top.reduce((total,item)=>total+item[1],0);
+    if(sum<=1e-8)return;
+    for(let slot=0;slot<4;slot++){
+      const item=top[slot]||[0,0];
+      index.array[offset+slot]=item[0];weight.array[offset+slot]=item[1]/sum;
+    }
+  };
   const shoulderWeightInfo=new Map();
   for(const side of ['Left','Right']){
     const shoulderIndex=indexByName.get(`${side}Shoulder`),upperArmIndex=indexByName.get(`${side}UpperArm`),chestIndex=indexByName.get('chest');
@@ -787,30 +813,6 @@ function unifyAdjacentMeshSeamWeights(entries,boneCount,rootSize){
     for(let vertex=0;vertex<positions.length/3;vertex++){
       if(protectedVertices.get(entry)?.has(vertex))continue;
       const x=positions[vertex*3],y=positions[vertex*3+1],z=positions[vertex*3+2];
-      const nearestLegInfo=closestBoneLink(x,y,z,legLinks);
-      const legSide=nearestLegInfo.name?.startsWith('Left')?'Left':nearestLegInfo.name?.startsWith('Right')?'Right':null;
-      const legRoot=BONE_DEFS[indexByName.get(`${legSide}UpperLeg`)];
-      const outsideLegColumn=legSide&&legRoot?.position
-        &&(Math.abs(x-legRoot.position.x)>Math.max(height*0.10,extent.x*0.16)
-          ||nearestLegInfo.distance>Math.max(height*0.09,extent.x*0.14))
-        &&y<hipY-height*0.025&&y>bounds.min.y+height*0.08;
-      if(outsideLegColumn){
-        const hipIndex=indexByName.get('hip');let removed=0;
-        for(let slot=0;slot<4;slot++){
-          const at=vertex*4+slot;
-          if(legInfluenceIndices.has(index.array[at])){removed+=weight.array[at];weight.array[at]=0;}
-        }
-        if(hipIndex!=null&&removed>0){
-          let hipSlot=-1;for(let slot=0;slot<4;slot++)if(index.array[vertex*4+slot]===hipIndex){hipSlot=slot;break;}
-          if(hipSlot>=0)weight.array[vertex*4+hipSlot]+=removed;
-          else{
-            let empty=-1;for(let slot=0;slot<4;slot++)if(weight.array[vertex*4+slot]<=1e-8){empty=slot;break;}
-            if(empty>=0){index.array[vertex*4+empty]=hipIndex;weight.array[vertex*4+empty]=removed;}
-          }
-          let sum=0;for(let slot=0;slot<4;slot++)sum+=weight.array[vertex*4+slot];
-          if(sum>1e-8)for(let slot=0;slot<4;slot++)weight.array[vertex*4+slot]/=sum;
-        }
-      }
       let hasArmInfluence=false;
       for(let slot=0;slot<4;slot++)if(armIndices.has(index.array[vertex*4+slot])&&weight.array[vertex*4+slot]>1e-7){hasArmInfluence=true;break;}
       let armSideInfo=null,armOwner=null;
@@ -938,51 +940,27 @@ function unifyAdjacentMeshSeamWeights(entries,boneCount,rootSize){
     for(let vertex=0;vertex<positions.length/3;vertex++){
       if(protectedVertices.get(entry)?.has(vertex))continue;
       const x=positions[vertex*3],y=positions[vertex*3+1],z=positions[vertex*3+2],offset=vertex*4;
-      const nearestLeg=closestBoneLink(x,y,z,legLinks);
-      const legSide=nearestLeg.name?.startsWith('Left')?'Left':nearestLeg.name?.startsWith('Right')?'Right':null;
-      const upperLeg=legSide?BONE_DEFS[indexByName.get(`${legSide}UpperLeg`)]:null;
-      if(upperLeg?.position&&y<hipY-height*0.025&&y>bounds.min.y+height*0.08
-        &&(Math.abs(x-upperLeg.position.x)>Math.max(height*0.10,extent.x*0.16)
-          ||nearestLeg.distance>Math.max(height*0.09,extent.x*0.14))){
-        const hipIndex=indexByName.get('hip');let transferred=0;
-        for(let slot=0;slot<4;slot++)if(legInfluenceIndices.has(index.array[offset+slot])){
-          transferred+=weight.array[offset+slot];weight.array[offset+slot]=0;
-        }
-        let hipSlot=-1;
-        for(let slot=0;slot<4;slot++)if(index.array[offset+slot]===hipIndex){hipSlot=slot;break;}
-        if(transferred>0&&hipIndex!=null){
-          if(hipSlot<0){for(let slot=0;slot<4;slot++)if(weight.array[offset+slot]<=1e-8){hipSlot=slot;break;}}
-          if(hipSlot>=0){index.array[offset+hipSlot]=hipIndex;weight.array[offset+hipSlot]+=transferred;}
-          let sum=0;for(let slot=0;slot<4;slot++)sum+=weight.array[offset+slot];
-          if(sum>1e-8)for(let slot=0;slot<4;slot++)weight.array[offset+slot]/=sum;
-        }
-      }
-      // Prune each leg chain independently. A nearest-any-leg test can accept
-      // one leg on a coat tail simply because the opposite leg is nearby.
-      // Only keep left/right leg weights close to that same side's limb links.
-      if(y<hipY-height*0.025&&y>bounds.min.y+height*0.08){
-        const hipIndex=indexByName.get('hip');
+      // Fade leg influence into the pelvis over a transition band. A hard
+      // distance cutoff can put opposite transforms on adjacent vertices.
+      if(y<hipY+height*0.06&&y>bounds.min.y+height*0.02){
+        const values=readInfluences(index,weight,offset),hipIndex=indexByName.get('hip');
+        const coreDistance=distanceToLinks(x,y,z,coreLinks);
+        const heightFade=(1-smoothRange(y,hipY-height*0.06,hipY+height*0.06))
+          *smoothRange(y,bounds.min.y+height*0.02,bounds.min.y+height*0.10);
+        let transferred=0;
         for(const legSide of ['Left','Right']){
-          const sideDistance=distanceToLinks(x,y,z,legLinksBySide.get(legSide));
-          const coreDistance=distanceToLinks(x,y,z,coreLinks);
-          const allowedDistance=Math.max(height*0.085,extent.x*0.08);
-          if(sideDistance<=allowedDistance&&sideDistance+height*0.025<coreDistance)continue;
-          let removed=0;
-          for(let slot=0;slot<4;slot++){
-            const at=offset+slot;
-            if(index.array[at]>=0&&BONE_DEFS[index.array[at]]?.name.startsWith(legSide)
-              &&/^(Left|Right)(UpperLeg|Knee|Ankle)$/.test(BONE_DEFS[index.array[at]].name)){
-              removed+=weight.array[at];weight.array[at]=0;
-            }
+          const distance=distanceToLinks(x,y,z,legLinksBySide.get(legSide));
+          const far=smoothRange(distance,Math.max(height*0.065,extent.x*0.06),Math.max(height*0.13,extent.x*0.12));
+          const coreWins=smoothRange(distance-coreDistance,-height*0.035,height*0.015);
+          const remove=Math.max(far,coreWins)*heightFade;
+          for(const [bone,value] of values){
+            if(!legInfluenceIndices.has(bone)||!BONE_DEFS[bone].name.startsWith(legSide))continue;
+            const amount=value*remove;values.set(bone,value-amount);transferred+=amount;
           }
-          if(removed>0&&hipIndex!=null){
-            let hipSlot=-1;
-            for(let slot=0;slot<4;slot++)if(index.array[offset+slot]===hipIndex){hipSlot=slot;break;}
-            if(hipSlot<0)for(let slot=0;slot<4;slot++)if(weight.array[offset+slot]<=1e-8){hipSlot=slot;break;}
-            if(hipSlot>=0){index.array[offset+hipSlot]=hipIndex;weight.array[offset+hipSlot]+=removed;}
-            let sum=0;for(let slot=0;slot<4;slot++)sum+=weight.array[offset+slot];
-            if(sum>1e-8)for(let slot=0;slot<4;slot++)weight.array[offset+slot]/=sum;
-          }
+        }
+        if(transferred>1e-8&&hipIndex!=null){
+          values.set(hipIndex,(values.get(hipIndex)||0)+transferred);
+          writeInfluences(index,weight,offset,values);
         }
       }
       // A shoulder joint may rotate the arm chain, but it must not pull
@@ -1029,16 +1007,11 @@ function unifyAdjacentMeshSeamWeights(entries,boneCount,rootSize){
       if(shoulderDistance>=radius)continue;
       const falloff=THREE.MathUtils.clamp(1-shoulderDistance/radius,0,1);
       const blend=0.82*falloff*falloff*(3-2*falloff),shoulderIndex=indexByName.get(shoulder.name),upperArmIndex=indexByName.get(upperArm.name);
-      for(let slot=0;slot<4;slot++)weight.array[offset+slot]*=(1-blend);
-      const addInfluence=(boneIndex,amount)=>{
-        for(let slot=0;slot<4;slot++)if(index.array[offset+slot]===boneIndex){weight.array[offset+slot]+=amount;return;}
-        let target=-1;for(let slot=0;slot<4;slot++)if(weight.array[offset+slot]<=1e-8){target=slot;break;}
-        if(target<0){target=0;for(let slot=1;slot<4;slot++)if(weight.array[offset+slot]<weight.array[offset+target])target=slot;}
-        index.array[offset+target]=boneIndex;weight.array[offset+target]+=amount;
-      };
-      addInfluence(shoulderIndex,blend*0.78);addInfluence(upperArmIndex,blend*0.22);
-      let sum=0;for(let slot=0;slot<4;slot++)sum+=weight.array[offset+slot];
-      if(sum>1e-8)for(let slot=0;slot<4;slot++)weight.array[offset+slot]/=sum;
+      const values=readInfluences(index,weight,offset);
+      for(const [bone,value] of values)values.set(bone,value*(1-blend));
+      values.set(shoulderIndex,(values.get(shoulderIndex)||0)+blend*0.78);
+      values.set(upperArmIndex,(values.get(upperArmIndex)||0)+blend*0.22);
+      writeInfluences(index,weight,offset,values);
     }
     index.needsUpdate=true;weight.needsUpdate=true;
   }

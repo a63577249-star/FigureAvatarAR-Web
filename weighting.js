@@ -1070,20 +1070,28 @@ function unifyAdjacentMeshSeamWeights(entries,boneCount,rootSize){
     for(let vertex=0;vertex<positions.length/3;vertex++){
       if(garment?.[vertex]||protectedVertices.get(entry)?.has(vertex))continue;
       const x=positions[vertex*3],y=positions[vertex*3+1],z=positions[vertex*3+2];
-      if(y>hipY+height*0.04)continue;
+      const heightStrength=1-smoothRange(y,hipY,hipY+height*0.06);
+      if(heightStrength<=0)continue;
       const distances=legSides.map(leg=>distanceToLinks(x,y,z,leg.links));
       const owner=distances[0]<distances[1]?0:1,leg=legSides[owner];
       const other=legSides[1-owner],offset=vertex*4,values=readInfluences(index,weight,offset);
-      if(distances[1-owner]-distances[owner]>height*0.025){
+      const sideStrength=smoothRange(distances[1-owner]-distances[owner],height*0.01,height*0.04)*heightStrength;
+      if(sideStrength>0){
         const ownMass=(values.get(leg.upper)||0)+(values.get(leg.knee)||0)+(values.get(leg.ankle)||0);
-        const destination=ownMass>0.5?leg.upper:hipIndex;
+        const ownShare=smoothRange(ownMass,0.3,0.75);
         let moved=0;
         for(const bone of [other.upper,other.knee,other.ankle]){
-          moved+=values.get(bone)||0;values.delete(bone);
+          const value=values.get(bone)||0,amount=value*sideStrength;
+          moved+=amount;values.set(bone,value-amount);
         }
-        if(moved>0&&destination!=null)values.set(destination,(values.get(destination)||0)+moved);
+        if(moved>0){
+          values.set(leg.upper,(values.get(leg.upper)||0)+moved*ownShare);
+          if(hipIndex!=null)values.set(hipIndex,(values.get(hipIndex)||0)+moved*(1-ownShare));
+        }
       }
-      if(distances[owner]>height*0.095||Math.abs(distances[0]-distances[1])<height*0.015){
+      const kneeStrength=(1-smoothRange(distances[owner],height*0.065,height*0.095))
+        *smoothRange(distances[1-owner]-distances[owner],0,height*0.025)*heightStrength;
+      if(kneeStrength<=0){
         writeInfluences(index,weight,offset,values);continue;
       }
       const knee=BONE_DEFS[leg.knee].position,upper=BONE_DEFS[leg.upper].position,ankle=BONE_DEFS[leg.ankle].position;
@@ -1092,7 +1100,8 @@ function unifyAdjacentMeshSeamWeights(entries,boneCount,rootSize){
       const t=smoothRange(along,-height*0.035,height*0.035);
       const mass=(values.get(leg.upper)||0)+(values.get(leg.knee)||0);
       if(mass<=1e-8){writeInfluences(index,weight,offset,values);continue;}
-      values.set(leg.upper,mass*(1-t));values.set(leg.knee,mass*t);
+      values.set(leg.upper,(values.get(leg.upper)||0)*(1-kneeStrength)+mass*(1-t)*kneeStrength);
+      values.set(leg.knee,(values.get(leg.knee)||0)*(1-kneeStrength)+mass*t*kneeStrength);
       writeInfluences(index,weight,offset,values);
     }
     index.needsUpdate=true;weight.needsUpdate=true;

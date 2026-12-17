@@ -64,6 +64,11 @@
         <h2>2. ボーンの位置を調整</h2>
         <button id="ai-auto-rig-desktop" class="secondary">PC向け AI骨格推定（UniRig・約455MB）</button>
         <button id="ai-auto-rig-mobile" class="secondary">スマホ向け 軽量AI骨格推定（Pose Lite）</button>
+        <details>
+          <summary>PC向けAIのモデルを端末から読み込む</summary>
+          <p class="hint">通信で取得できない場合、UniRigの encoder、embed、decoder の5ファイルをまとめて選択してください。ファイルは端末内で使用します。</p>
+          <input id="ai-local-model-files" type="file" multiple accept=".onnx,.data">
+        </details>
         <p class="hint">PC向けはモデル形状を直接解析します。初回に約455MBを取得するため、スマートフォンではページ再読み込みの恐れがあります。スマホ向けは数MBのPose Liteで画面内のモデルから19関節を推定します。リギングに使う骨格は、どちらの方法でも頭・胴体・左右の腕と脚を動かす標準19関節にまとめます。位置を確認・修正してからウェイトを生成してください。MediaPipeのライブラリ利用統計が送信される場合があります。</p>
         <div id="bone-list"></div>
         <label class="hint" for="bone-depth">表面から内側へ <output id="bone-depth-value">3%</output></label>

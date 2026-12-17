@@ -1,5 +1,14 @@
 // UniRig inference and fixed 19-joint fitting. The UI and editor state stay in rigging.js.
 export function createAiSkeletonTools({THREE,getModelRoot,getModelEntries,modelLocalBounds,setStatus,isMobileDevice,templateBones}){
+let localModelFiles=new Map();
+function setLocalModelFiles(files){
+  const selected=new Map(Array.from(files,file=>[file.name,file]));
+  const required=['encoder_q8.onnx','encoder_q8.onnx.data','embed.onnx','decoder_q8.onnx','decoder_q8.onnx.data'];
+  const missing=required.filter(name=>!selected.has(name));
+  if(missing.length)throw new Error(`不足しているファイル: ${missing.join('、')}`);
+  localModelFiles=selected;
+  aiSessions=null;
+}
   let aiSessions=null;
   const TEMPLATE_BONES=templateBones;
 const materialVisible=material=>!material||material.visible!==false&&!(material.transparent&&material.opacity<=1e-4);
@@ -132,6 +141,8 @@ function allowedAiToken(logits,coordinateCount,branchCoordinatesRemaining,hasCoo
 
 async function loadAiSessions(ort,executionProvider='webgpu',useCpuEncoder=false,stage='all'){
   const fetchModel=async url=>{
+    const local=localModelFiles.get(url.split('/').pop());
+    if(local)return await local.arrayBuffer();
     for(let attempt=0;attempt<3;attempt++){
       try{
         const response=await fetch(url);
@@ -548,5 +559,5 @@ function fitAiPredictionToBasic19(candidates,visibleBounds=null){
   }
   return {bones,matched};
 }
-  return {predictAiSkeleton,buildAiBoneDefs,fitAiPredictionToBasic19};
+  return {predictAiSkeleton,buildAiBoneDefs,fitAiPredictionToBasic19,setLocalModelFiles};
 }

@@ -5,7 +5,7 @@ import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
 import { MTLLoader } from 'three/addons/loaders/MTLLoader.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
-import { createAiSkeletonTools } from './ai-skeleton.js?v=model-fetch-diagnostics-20261217';
+import { createAiSkeletonTools } from './ai-skeleton.js?v=local-unirig-files-20261217';
 import { createWeightingTools } from './weighting.js?v=final-knee-side-ownership-20261217';
 
 const BONE_DEFS = [
@@ -1214,6 +1214,12 @@ async function runAiAutoRig(mode){
   }finally{aiRigButtons.forEach(button=>button.disabled=false);}
 }
 aiDesktopRigButton.addEventListener('click',()=>runAiAutoRig('desktop'));
+document.querySelector('#ai-local-model-files').addEventListener('change',event=>{
+  try{
+    aiSkeleton.setLocalModelFiles(event.target.files);
+    setStatus('UniRigの5ファイルを設定しました。PC向けAI骨格推定を実行できます。');
+  }catch(error){setStatus(error.message);event.target.value='';}
+});
 aiMobileRigButton.addEventListener('click',()=>runAiAutoRig('mobile'));
 
 async function generateRigAndWeights(){

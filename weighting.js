@@ -1104,6 +1104,40 @@ function unifyAdjacentMeshSeamWeights(entries,boneCount,rootSize){
       values.set(leg.knee,(values.get(leg.knee)||0)*(1-kneeStrength)+mass*t*kneeStrength);
       writeInfluences(index,weight,offset,values);
     }
+    // Start thigh motion at the hip socket. Interpolation along the
+    // hip-to-socket link otherwise delays motion down the thigh or pulls the
+    // pelvis sideways. Restrict this correction to the proximal thigh.
+    if(hipIndex!=null){
+      const thighs=legSides.map(leg=>{
+        const origin=BONE_DEFS[leg.upper].position;
+        const axis=BONE_DEFS[leg.knee].position.clone().sub(origin).normalize();
+        return {...leg,origin,axis};
+      });
+      for(let vertex=0;vertex<positions.length/3;vertex++){
+        if(garment?.[vertex]||protectedVertices.get(entry)?.has(vertex))continue;
+        const x=positions[vertex*3],y=positions[vertex*3+1],z=positions[vertex*3+2];
+        const coords=thighs.map(thigh=>{
+          const dx=x-thigh.origin.x,dy=y-thigh.origin.y,dz=z-thigh.origin.z;
+          const along=dx*thigh.axis.x+dy*thigh.axis.y+dz*thigh.axis.z;
+          const radial=Math.hypot(dx-thigh.axis.x*along,dy-thigh.axis.y*along,dz-thigh.axis.z*along);
+          return {along,radial};
+        });
+        const owner=coords[0].radial<coords[1].radial?0:1,leg=thighs[owner];
+        const {along,radial}=coords[owner];
+        const strength=smoothRange(along,-height*0.06,-height*0.02)
+          *(1-smoothRange(along,height*0.06,height*0.10))
+          *(1-smoothRange(radial,height*0.07,height*0.12))
+          *smoothRange(coords[1-owner].radial-radial,0,height*0.025);
+        if(strength<=0)continue;
+        const offset=vertex*4,values=readInfluences(index,weight,offset);
+        const hip=values.get(hipIndex)||0,upper=values.get(leg.upper)||0,mass=hip+upper;
+        if(mass<=1e-8)continue;
+        const thighWeight=mass*smoothRange(along,-height*0.01,height*0.045);
+        values.set(hipIndex,hip*(1-strength)+(mass-thighWeight)*strength);
+        values.set(leg.upper,upper*(1-strength)+thighWeight*strength);
+        writeInfluences(index,weight,offset,values);
+      }
+    }
     // Split vertices at UV and normal seams can occupy exactly the same
     // position while having different surface neighbors. Match their final
     // skin weights so a bend cannot pull the seam into long spikes.

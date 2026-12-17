@@ -1060,6 +1060,41 @@ function unifyAdjacentMeshSeamWeights(entries,boneCount,rootSize){
       }
       if(removed>0){values.set(hipIndex,(values.get(hipIndex)||0)+removed);writeInfluences(index,weight,offset,values);}
     }
+    // Rebuild the knee transition after seam averaging. Segment interpolation
+    // otherwise gives the knee bone weight high up the thigh, and seam
+    // averaging can restore weights from the opposite leg.
+    const legSides=['Left','Right'].map(side=>({
+      side,upper:indexByName.get(`${side}UpperLeg`),knee:indexByName.get(`${side}Knee`),
+      ankle:indexByName.get(`${side}Ankle`),links:legLinksBySide.get(side)
+    }));
+    for(let vertex=0;vertex<positions.length/3;vertex++){
+      if(garment?.[vertex]||protectedVertices.get(entry)?.has(vertex))continue;
+      const x=positions[vertex*3],y=positions[vertex*3+1],z=positions[vertex*3+2];
+      if(y>hipY+height*0.04)continue;
+      const distances=legSides.map(leg=>distanceToLinks(x,y,z,leg.links));
+      const owner=distances[0]<distances[1]?0:1,leg=legSides[owner];
+      const other=legSides[1-owner],offset=vertex*4,values=readInfluences(index,weight,offset);
+      if(distances[1-owner]-distances[owner]>height*0.025){
+        const ownMass=(values.get(leg.upper)||0)+(values.get(leg.knee)||0)+(values.get(leg.ankle)||0);
+        const destination=ownMass>0.5?leg.upper:hipIndex;
+        let moved=0;
+        for(const bone of [other.upper,other.knee,other.ankle]){
+          moved+=values.get(bone)||0;values.delete(bone);
+        }
+        if(moved>0&&destination!=null)values.set(destination,(values.get(destination)||0)+moved);
+      }
+      if(distances[owner]>height*0.095||Math.abs(distances[0]-distances[1])<height*0.015){
+        writeInfluences(index,weight,offset,values);continue;
+      }
+      const knee=BONE_DEFS[leg.knee].position,upper=BONE_DEFS[leg.upper].position,ankle=BONE_DEFS[leg.ankle].position;
+      const axis=knee.clone().sub(upper).normalize().add(ankle.clone().sub(knee).normalize()).normalize();
+      const along=(x-knee.x)*axis.x+(y-knee.y)*axis.y+(z-knee.z)*axis.z;
+      const t=smoothRange(along,-height*0.035,height*0.035);
+      const mass=(values.get(leg.upper)||0)+(values.get(leg.knee)||0);
+      if(mass<=1e-8){writeInfluences(index,weight,offset,values);continue;}
+      values.set(leg.upper,mass*(1-t));values.set(leg.knee,mass*t);
+      writeInfluences(index,weight,offset,values);
+    }
     index.needsUpdate=true;weight.needsUpdate=true;
   }
   return seamCount;

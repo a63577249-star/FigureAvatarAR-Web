@@ -6,7 +6,7 @@ import { MTLLoader } from 'three/addons/loaders/MTLLoader.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { createAiSkeletonTools } from './ai-skeleton.js?v=post-ai-leg-constraints-20261214';
-import { createWeightingTools } from './weighting.js?v=torso-garment-knee-axis-20261217';
+import { createWeightingTools } from './weighting.js?v=final-knee-side-ownership-20261217';
 
 const BONE_DEFS = [
   ['hip','腰',null], ['supine','胴の付け根','hip'], ['chest','胸','supine'],

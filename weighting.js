@@ -422,6 +422,34 @@ async function generateMeshWeights(entry,bonesByName,rootSize){
   // Only weld coincident vertices when their surface normals agree. This
   // keeps separate garment layers and sharp seams from sharing bone weights.
   const groups=skipCoincidentGroups?[]:coincidentVertexGroups(rootVertices,rootSize,entry.rootNormals);
+  // Identify connected jacket surfaces that reach the chest and hang below
+  // the hip without continuing down the leg. Keep this information through
+  // the final seam pass, which can otherwise reintroduce knee weights.
+  entry.torsoGarmentVertices=null;
+  if(diffusionGraph){
+    const ids=diffusionGraph.componentIds,n=diffusionGraph.componentCenters.length;
+    const parents=Int32Array.from({length:n},(_,i)=>i);
+    const find=i=>{while(parents[i]!==i){parents[i]=parents[parents[i]];i=parents[i];}return i;};
+    for(const group of groups){
+      const first=ids[group[0]];
+      for(const v of group){const a=find(first),b=find(ids[v]);if(a!==b)parents[b]=a;}
+    }
+    const minY=new Float64Array(n).fill(Infinity),maxY=new Float64Array(n).fill(-Infinity);
+    for(let v=0;v<count;v++){
+      const id=find(ids[v]),y=rootVertices[v*3+1];
+      minY[id]=Math.min(minY[id],y);maxY[id]=Math.max(maxY[id],y);
+    }
+    const kneeYs=BONE_DEFS.filter(b=>/^(Left|Right)Knee$/.test(b.name)).map(b=>b.position.y);
+    const kneeY=kneeYs.length?Math.max(...kneeYs):modelBounds.min.y+modelExtent.y*0.25;
+    const chestY=BONE_DEFS.find(b=>b.name==='chest').position.y;
+    const mask=new Uint8Array(count);
+    for(let v=0;v<count;v++){
+      const id=find(ids[v]);
+      if(maxY[id]>=chestY-modelExtent.y*0.04&&minY[id]<hipY
+        &&minY[id]>kneeY+modelExtent.y*0.025)mask[v]=1;
+    }
+    entry.torsoGarmentVertices=mask;
+  }
   await extendArmWeightsOverSurface(dense,allowedInfluences,diffusionGraph,armSurfaceComponents,groups,segmentData,rootVertices,rootSize,count,boneCount);
   let next=new Float32Array(dense.length);
   const diffusionIterations=count<20000?10:count<80000?8:6;
@@ -566,7 +594,11 @@ async function generateMeshWeights(entry,bonesByName,rootSize){
     for(const sideName of ['Left','Right']){
       const upperLeg=BONE_DEFS.find(bone=>bone.name===`${sideName}UpperLeg`),knee=BONE_DEFS.find(bone=>bone.name===`${sideName}Knee`),ankle=BONE_DEFS.find(bone=>bone.name===`${sideName}Ankle`);
       if(!upperLeg?.position||!knee?.position||!ankle?.position)continue;
-      const axisX=ankle.position.x-upperLeg.position.x,axisY=ankle.position.y-upperLeg.position.y,axisZ=ankle.position.z-upperLeg.position.z;
+      const thighDirection=knee.position.clone().sub(upperLeg.position).normalize();
+      const calfDirection=ankle.position.clone().sub(knee.position).normalize();
+      const kneeAxis=thighDirection.add(calfDirection).normalize();
+      const axisScale=(knee.position.distanceTo(upperLeg.position)+ankle.position.distanceTo(knee.position))*0.5;
+      const axisX=kneeAxis.x*axisScale,axisY=kneeAxis.y*axisScale,axisZ=kneeAxis.z*axisScale;
       const axisLength=Math.hypot(axisX,axisY,axisZ);if(axisLength<1e-8)continue;
       const nx=axisX/axisLength,ny=axisY/axisLength,nz=axisZ/axisLength;
       const relX=px-knee.position.x,relY=py-knee.position.y,relZ=pz-knee.position.z;
@@ -578,7 +610,7 @@ async function generateMeshWeights(entry,bonesByName,rootSize){
         const t=segment.lengthSq>1e-12?THREE.MathUtils.clamp((dx*segment.abx+dy*segment.aby+dz*segment.abz)/segment.lengthSq,0,1):0;
         nearestCoreDistance=Math.min(nearestCoreDistance,Math.hypot(px-(segment.ax+segment.abx*t),py-(segment.ay+segment.aby*t),pz-(segment.az+segment.abz*t)));
       }
-      const jointRadius=Math.max(modelExtent.y*0.055,modelExtent.x*0.035);
+      const jointRadius=Math.max(modelExtent.y*0.08,modelExtent.x*0.045);
       if(radial>jointRadius||Math.abs(along)>jointRadius*1.8
         ||nearestCoreDistance+modelExtent.y*0.02<radial)continue;
       const transition=Math.max(modelExtent.y*0.025,axisLength*0.045);
@@ -1012,6 +1044,21 @@ function unifyAdjacentMeshSeamWeights(entries,boneCount,rootSize){
       values.set(shoulderIndex,(values.get(shoulderIndex)||0)+blend*0.78);
       values.set(upperArmIndex,(values.get(upperArmIndex)||0)+blend*0.22);
       writeInfluences(index,weight,offset,values);
+    }
+    // Jacket tails belong to the torso component even when they lie against
+    // a thigh. Apply after all distance-based corrections and seam averaging.
+    const garment=entry.torsoGarmentVertices,hipIndex=indexByName.get('hip');
+    if(garment&&hipIndex!=null)for(let vertex=0;vertex<garment.length;vertex++){
+      if(!garment[vertex]||protectedVertices.get(entry)?.has(vertex))continue;
+      const y=positions[vertex*3+1];
+      const t=1-smoothRange(y,hipY,hipY+height*0.06);
+      if(t<=0)continue;
+      const offset=vertex*4,values=readInfluences(index,weight,offset);let removed=0;
+      for(const [bone,value] of values){
+        if(!legInfluenceIndices.has(bone))continue;
+        const amount=value*t;values.set(bone,value-amount);removed+=amount;
+      }
+      if(removed>0){values.set(hipIndex,(values.get(hipIndex)||0)+removed);writeInfluences(index,weight,offset,values);}
     }
     index.needsUpdate=true;weight.needsUpdate=true;
   }

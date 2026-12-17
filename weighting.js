@@ -1104,7 +1104,39 @@ function unifyAdjacentMeshSeamWeights(entries,boneCount,rootSize){
       values.set(leg.knee,(values.get(leg.knee)||0)*(1-kneeStrength)+mass*t*kneeStrength);
       writeInfluences(index,weight,offset,values);
     }
+    // Split vertices at UV and normal seams can occupy exactly the same
+    // position while having different surface neighbors. Match their final
+    // skin weights so a bend cannot pull the seam into long spikes.
+    const coincident=coincidentVertexGroups(positions,rootSize*0.1);
+    for(const group of coincident){
+      if(group.some(vertex=>protectedVertices.get(entry)?.has(vertex)))continue;
+      const average=new Map();
+      for(const vertex of group){
+        for(const [bone,value] of readInfluences(index,weight,vertex*4)){
+          average.set(bone,(average.get(bone)||0)+value/group.length);
+        }
+      }
+      for(const vertex of group)writeInfluences(index,weight,vertex*4,average);
+    }
     index.needsUpdate=true;weight.needsUpdate=true;
+  }
+  // The ownership corrections above can separate vertices from different
+  // meshes again. Synchronize the final weights at shared seam positions.
+  for(const group of groups.values()){
+    if(group.length<2||group.some(ref=>protectedVertices.get(entries[ref.entryIndex])?.has(ref.vertex)))continue;
+    const average=new Map();
+    for(const ref of group){
+      const geometry=entries[ref.entryIndex].generated.geometry;
+      for(const [bone,value] of readInfluences(geometry.getAttribute('skinIndex'),geometry.getAttribute('skinWeight'),ref.vertex*4)){
+        average.set(bone,(average.get(bone)||0)+value/group.length);
+      }
+    }
+    for(const ref of group){
+      const geometry=entries[ref.entryIndex].generated.geometry;
+      const index=geometry.getAttribute('skinIndex'),weight=geometry.getAttribute('skinWeight');
+      writeInfluences(index,weight,ref.vertex*4,average);
+      index.needsUpdate=true;weight.needsUpdate=true;
+    }
   }
   return seamCount;
 }

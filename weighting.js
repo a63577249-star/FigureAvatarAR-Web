@@ -221,6 +221,42 @@ async function generateMeshWeights(entry,bonesByName,rootSize){
   geometry.deleteAttribute('skinIndex');geometry.deleteAttribute('skinWeight');
   const sourcePositions=geometry.attributes.position;
   const count=sourcePositions.count,boneCount=BONE_DEFS.length;
+  const referenceIndex=geometry.getAttribute('_mmd_reference_index');
+  const referenceWeight=geometry.getAttribute('_mmd_reference_weight');
+  geometry.deleteAttribute('_mmd_reference_index');
+  geometry.deleteAttribute('_mmd_reference_weight');
+  if(entry.useMmdReference&&referenceIndex?.count===count&&referenceWeight?.count===count){
+    const names=entry.referenceBoneNames;
+    const targetByName=new Map(BONE_DEFS.map((bone,index)=>[bone.name,index]));
+    const remap=names.map(name=>targetByName.get(name));
+    if(remap.some(index=>index==null))throw new Error('PMXの参照ボーンと編集用ボーンが一致しません。');
+    const indices=new Uint16Array(count*4),weights=new Float32Array(count*4);
+    const assignments=protectedVertices.get(entry);
+    for(let vertex=0;vertex<count;vertex++){
+      const ids=[referenceIndex.getX(vertex),referenceIndex.getY(vertex),referenceIndex.getZ(vertex),referenceIndex.getW(vertex)];
+      const amounts=[referenceWeight.getX(vertex),referenceWeight.getY(vertex),referenceWeight.getZ(vertex),referenceWeight.getW(vertex)];
+      const values=new Map();
+      for(let slot=0;slot<4;slot++){
+        const bone=remap[ids[slot]],value=amounts[slot];
+        if(bone!=null&&value>0)values.set(bone,(values.get(bone)||0)+value);
+      }
+      const assignment=assignments?.get(vertex),assigned=assignment?targetByName.get(assignment.boneName):null;
+      if(assigned!=null){
+        const strength=THREE.MathUtils.clamp(assignment.strength,0,1);
+        for(const [bone,value] of values)values.set(bone,value*(1-strength));
+        values.set(assigned,(values.get(assigned)||0)+strength);
+      }
+      const top=[...values].sort((a,b)=>b[1]-a[1]).slice(0,4);
+      let sum=top.reduce((total,item)=>total+item[1],0);
+      if(sum<=1e-8){top.push([0,1]);sum=1;}
+      for(let slot=0;slot<4;slot++){
+        const item=top[slot]||[0,0];indices[vertex*4+slot]=item[0];weights[vertex*4+slot]=item[1]/sum;
+      }
+    }
+    geometry.setAttribute('skinIndex',new THREE.Uint16BufferAttribute(indices,4));
+    geometry.setAttribute('skinWeight',new THREE.Float32BufferAttribute(weights,4));
+    return {geometry,armSurfaceComponentCount:0,footRegionVertexCount:0};
+  }
   const rootVertices=entry.rootPositions;
   const modelBounds=modelLocalBounds(),modelCenter=modelBounds.getCenter(new THREE.Vector3()),modelExtent=modelBounds.getSize(new THREE.Vector3());
   const hipY=BONE_DEFS.find(bone=>bone.name==='hip')?.position?.y??modelBounds.min.y+modelExtent.y*0.46;
@@ -662,10 +698,11 @@ async function generateMeshWeights(entry,bonesByName,rootSize){
 
 function unifyAdjacentMeshSeamWeights(entries,boneCount,rootSize){
   const protectedVertices=getProtectedVertices();
+  if(entries.every(entry=>!entry.generated||entry.useMmdReference))return 0;
   const tolerance=Math.max(rootSize*1e-4,1e-5),toleranceSq=tolerance*tolerance;
   const refs=[];
   for(let entryIndex=0;entryIndex<entries.length;entryIndex++){
-    const entry=entries[entryIndex];if(!entry.generated)continue;
+    const entry=entries[entryIndex];if(!entry.generated||entry.useMmdReference)continue;
     for(let vertex=0;vertex<entry.rootPositions.length/3;vertex++)refs.push({entryIndex,vertex});
   }
   const parent=new Int32Array(refs.length);for(let i=0;i<parent.length;i++)parent[i]=i;
@@ -841,7 +878,7 @@ function unifyAdjacentMeshSeamWeights(entries,boneCount,rootSize){
     return {side:null,distance:Math.min(left,right)};
   };
   for(const entry of entries){
-    if(!entry.generated)continue;
+    if(!entry.generated||entry.useMmdReference)continue;
     const geometry=entry.generated.geometry,index=geometry.getAttribute('skinIndex'),weight=geometry.getAttribute('skinWeight'),positions=entry.rootPositions;
     for(let vertex=0;vertex<positions.length/3;vertex++){
       if(protectedVertices.get(entry)?.has(vertex))continue;

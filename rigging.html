@@ -32,6 +32,7 @@
     .region-axis output { text-align:right; font-variant-numeric:tabular-nums; color:#bcd7f5; }
     .checkrow { display:flex; align-items:center; gap:8px; margin-top:8px; color:#d5dfeb; font-size:12px; }
     .checkrow input { width:18px; min-height:18px; }
+    .checkrow[hidden] { display:none; }
     #status { min-height:42px; padding:10px; border-radius:9px; background:#202b3b; color:#d8e4f3; font-size:12px; line-height:1.5; overflow-wrap:anywhere; }
     #bone-list { display:grid; gap:5px; max-height:210px; overflow:auto; }
     .bone-item { display:flex; align-items:center; gap:8px; min-height:35px; padding:4px 8px; border:1px solid #ffffff1c; border-radius:7px; background:#1c2634; font-size:12px; cursor:pointer; }
@@ -59,6 +60,7 @@
         <input id="model-files" type="file" accept=".glb,.gltf,.obj,.mtl,image/*" multiple>
         <p class="hint">GLB / glTF / OBJに対応。OBJは色とテクスチャを保つため、OBJ・同名のMTL・参照画像をまとめて選択してください。画像のフォルダー構成も保ってください。GLBはテクスチャを一体化できるため最も確実です。モデルはブラウザー内で処理し、サーバーへ送信しません。PMXはBlenderでGLBへ変換してください。</p>
         <label class="checkrow"><input id="auto-rig" type="checkbox" checked>標準19関節を仮配置する</label>
+        <label id="mmd-reference-row" class="checkrow" hidden><input id="mmd-reference" type="checkbox" checked>PMX由来のウェイトを使用する</label>
       </section>
       <section class="group">
         <h2>2. ボーンの位置を調整</h2>

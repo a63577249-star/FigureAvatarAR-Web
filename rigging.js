@@ -6,7 +6,7 @@ import { MTLLoader } from 'three/addons/loaders/MTLLoader.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { createAiSkeletonTools } from './ai-skeleton.js?v=download-progress-20261217';
-import { createWeightingTools } from './weighting.js?v=continuous-axilla-20261218';
+import { createWeightingTools } from './weighting.js?v=pmx-reference-20261218';
 
 const BONE_DEFS = [
   ['hip','腰',null], ['supine','胴の付け根','hip'], ['chest','胸','supine'],
@@ -342,12 +342,32 @@ async function loadModel(files) {
         if(sourceNormals){const n=new THREE.Vector3().fromBufferAttribute(sourceNormals,i).applyMatrix3(normalToRoot).normalize();entry.rootNormals.set(n.toArray(),i*3);}
       }
     }
+    let reference=null;
+    modelRoot.traverse(object=>{
+      if(object.userData?.mmdReferenceBones&&object.userData?.mmdReferenceJoints)reference=object.userData;
+    });
+    const referenceReady=Boolean(reference&&Array.isArray(reference.mmdReferenceBones)
+      &&modelEntries.every(entry=>entry.geometry.getAttribute('_mmd_reference_index')
+        &&entry.geometry.getAttribute('_mmd_reference_weight')));
+    document.querySelector('#mmd-reference-row').hidden=!referenceReady;
+    for(const entry of modelEntries){
+      entry.referenceBoneNames=referenceReady?reference.mmdReferenceBones:null;
+    }
     createRegionBox();
     fitCamera();
     setRigEditingEnabled(true);
-    if (document.querySelector('#auto-rig').checked) placeStandardRig();
+    if (document.querySelector('#auto-rig').checked){
+      placeStandardRig();
+      if(referenceReady){
+        for(const bone of BONE_DEFS){
+          const p=reference.mmdReferenceJoints[bone.name];
+          if(Array.isArray(p)&&p.length===3&&p.every(Number.isFinite))bone.position.set(...p);
+        }
+        updateMarkers();renderBoneList();
+      }
+    }
     viewHelp.textContent = '関節を選択し「位置を置く」をONにして、モデル上の関節中心をタップします。';
-    setStatus(`${main.name}を読み込みました。${modelEntries.length}個のMeshが見つかりました。関節位置を確認してください。${loadNote}`);
+    setStatus(`${main.name}を読み込みました。${modelEntries.length}個のMeshが見つかりました。関節位置を確認してください。${referenceReady?' 元のPMXウェイトと関節位置を利用できます。':''}${loadNote}`);
   } catch (error) {
     console.error(error);
     revokeOldModel();
@@ -1235,6 +1255,9 @@ async function generateRigAndWeights(){
   setStatus('ボーンとウェイトを生成しています…');
   await new Promise(resolve=>requestAnimationFrame(resolve));
   try{
+    const useReference=!document.querySelector('#mmd-reference-row').hidden
+      &&document.querySelector('#mmd-reference').checked;
+    for(const entry of modelEntries)entry.useMmdReference=Boolean(useReference&&entry.referenceBoneNames);
     const rigRoot=new THREE.Group();rigRoot.name='GeneratedRig';modelRoot.add(rigRoot);
     if(generatedRig){
       modelRoot.remove(generatedRig);
@@ -1278,7 +1301,9 @@ async function generateRigAndWeights(){
     const assignedCount=[...protectedVertices.values()].reduce((sum,map)=>sum+map.size,0);
     const phoneLiteMeshes=modelEntries.filter(entry=>window.matchMedia('(max-width:760px)').matches&&entry.geometry.attributes.position.count>160000).length;
     const phoneNote=phoneLiteMeshes?` スマホ向けに高密度Mesh ${phoneLiteMeshes}個はメモリ保護のため表面平滑化を省きました。`:'';
-    setStatus(`リギングを生成しました。腕・袖パーツ${armSurfaceComponentCount}個を判定し、足先${footRegionVertexCount.toLocaleString()}頂点を足首ボーンへ割り当てました。隣接メッシュの継ぎ目${unifiedSeams}か所のウェイトを揃え、部位指定した${assignedCount.toLocaleString()}頂点を優先しました。${phoneNote}足首を動かして確認してからGLBを保存してください。`);
+    setStatus(useReference
+      ?`PMX由来のウェイトを適用しました。部位指定した${assignedCount.toLocaleString()}頂点を優先しました。肩やひざを動かして確認してからGLBを保存してください。`
+      :`リギングを生成しました。腕・袖パーツ${armSurfaceComponentCount}個を判定し、足先${footRegionVertexCount.toLocaleString()}頂点を足首ボーンへ割り当てました。隣接メッシュの継ぎ目${unifiedSeams}か所のウェイトを揃え、部位指定した${assignedCount.toLocaleString()}頂点を優先しました。${phoneNote}足首を動かして確認してからGLBを保存してください。`);
   }catch(error){
     console.error(error);refreshWeightPaintControls();setStatus(`生成に失敗しました: ${error.message||error}`);
   }finally{generateButton.disabled=false;}

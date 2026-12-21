@@ -10,7 +10,8 @@ function resolveHumanoid(bones) {
   const find = (...names) => names.map(name => normalized.get(name)).find(Boolean);
   const result = {
     hip: find('hip', 'hips', 'pelvis', '腰'),
-    head: find('head', '頭')
+    head: find('head', '頭'),
+    spine: find('supine', 'spine', 'spine1', '胴の付け根', '上半身')
   };
   for (const side of ['Left', 'Right']) {
     const s = side.toLowerCase(), jp = side === 'Left' ? '左' : '右';
@@ -45,7 +46,9 @@ export function supportsWideStance(bones) {
 export function applyPosePreset(model, preset) {
   const rig = resolveHumanoid(model.bones);
   if (!supportsPosePresets(model.bones)) throw new Error('人型の関節を特定できません。');
-  if (preset === 'wide' && !supportsWideStance(model.bones)) throw new Error('脚の関節を特定できません。');
+  const legPresets = ['wide','crouch','kneel-left','kneel-right','lunge','slide'];
+  const usesLegs = legPresets.includes(preset);
+  if (usesLegs && !supportsWideStance(model.bones)) throw new Error('脚の関節を特定できません。');
   for (const [bone, rotation] of model.rest) {
     bone.quaternion.copy(rotation);
     model.angles.set(bone, [0,0,0]);
@@ -59,9 +62,11 @@ export function applyPosePreset(model, preset) {
   const forward = new THREE.Vector3().crossVectors(left, up).normalize();
   if (left.lengthSq() < 0.5 || forward.lengthSq() < 0.5) throw new Error('モデルの向きを判定できません。');
   const ankleHeight = () => Math.min(...['Left','Right'].map(side => position(rig[side].ankle).y));
-  const groundY = preset === 'wide' ? ankleHeight() : 0;
-  const footRotations = preset === 'wide' ? Object.fromEntries(['Left','Right'].map(side =>
+  const groundY = usesLegs ? ankleHeight() : 0;
+  const footRotations = usesLegs ? Object.fromEntries(['Left','Right'].map(side =>
     [side,rig[side].ankle.getWorldQuaternion(new THREE.Quaternion())])) : {};
+  const thighLengths = usesLegs ? Object.fromEntries(['Left','Right'].map(side =>
+    [side,position(rig[side].knee).distanceTo(position(rig[side].thigh))])) : {};
 
   const rotateWorld = (bone, world) => {
     const parent = bone.parent ? bone.parent.getWorldQuaternion(new THREE.Quaternion()) : new THREE.Quaternion();
@@ -76,6 +81,33 @@ export function applyPosePreset(model, preset) {
     const world = bone.getWorldQuaternion(new THREE.Quaternion()).premultiply(delta);
     rotateWorld(bone, world);
   };
+  // Two-bone IK keeps the ankle at the requested position while the knee
+  // bends toward the pole. This also keeps both feet level in the crouch.
+  const solveLeg = (a, target, pole) => {
+    model.root.updateMatrixWorld(true);
+    const hip = position(a.thigh), knee = position(a.knee), ankle = position(a.ankle);
+    const upper = hip.distanceTo(knee), lower = knee.distanceTo(ankle);
+    const axis = target.clone().sub(hip), distance = axis.length();
+    if (upper < 1e-8 || lower < 1e-8 || distance < 1e-8) return;
+    axis.normalize();
+    const reach = THREE.MathUtils.clamp(distance,Math.abs(upper-lower)+1e-6,upper+lower-1e-6);
+    const along = (upper*upper-lower*lower+reach*reach)/(2*reach);
+    const rise = Math.sqrt(Math.max(0,upper*upper-along*along));
+    const bend = pole.clone().addScaledVector(axis,-pole.dot(axis)).normalize();
+    const kneeTarget = hip.clone().addScaledVector(axis,along).addScaledVector(bend,rise);
+    const ankleTarget = hip.clone().addScaledVector(axis,reach);
+    aim(a.thigh,a.knee,kneeTarget.sub(hip));
+    model.root.updateMatrixWorld(true);
+    aim(a.knee,a.ankle,ankleTarget.sub(position(a.knee)));
+  };
+  if (['crouch','slide'].includes(preset)) {
+    const torso = rig.spine || rig.head.parent;
+    if (torso?.isBone) {
+      const tilt = new THREE.Quaternion().setFromAxisAngle(left,THREE.MathUtils.degToRad(preset==='slide'?-28:14));
+      rotateWorld(torso,torso.getWorldQuaternion(new THREE.Quaternion()).premultiply(tilt));
+      model.root.updateMatrixWorld(true);
+    }
+  }
   for (const side of ['Left','Right']) {
     const a = rig[side], sign = side === 'Left' ? 1 : -1;
     let direction;
@@ -85,6 +117,10 @@ export function applyPosePreset(model, preset) {
     else if (preset === 'a') direction = up.clone().multiplyScalar(-1).addScaledVector(left, sign*0.72);
     else if (preset === 'attention') direction = up.clone().multiplyScalar(-1).addScaledVector(left, sign*0.10);
     else if (preset === 'wide') direction = up.clone().negate().addScaledVector(left,sign*0.40).addScaledVector(forward,-0.12);
+    else if (preset === 'crouch') direction = left.clone().multiplyScalar(sign).addScaledVector(up,-0.10).addScaledVector(forward,0.30);
+    else if (preset === 'slide') direction = up.clone().negate().addScaledVector(left,sign*0.38).addScaledVector(forward,-0.38);
+    else if (preset === 'lunge') direction = left.clone().multiplyScalar(sign).addScaledVector(up,sign*0.65);
+    else if (preset === 'kneel-left' || preset === 'kneel-right') direction = left.clone().multiplyScalar(sign).addScaledVector(up,-0.25).addScaledVector(forward,0.12);
     else throw new Error('ポーズが見つかりません。');
     // The editor's shoulder is the arm socket. Other rigs often use a
     // separate clavicle, so rotate the upper-arm joint on those models.
@@ -105,6 +141,31 @@ export function applyPosePreset(model, preset) {
       const toeOut = new THREE.Quaternion().setFromAxisAngle(up,sign*0.14);
       rotateWorld(a.ankle,footRotations[side].clone().premultiply(toeOut));
     }
+    if (preset === 'crouch' || preset === 'lunge') {
+      model.root.updateMatrixWorld(true);
+      const length = position(a.thigh).distanceTo(position(a.knee))+position(a.knee).distanceTo(position(a.ankle));
+      const down = preset==='crouch' ? 0.64 : 0.57;
+      const spread = preset==='crouch' ? 0.18 : side==='Left' ? 0.78 : 0.34;
+      const target = position(a.thigh).addScaledVector(up,-length*down)
+        .addScaledVector(left,sign*length*spread).addScaledVector(forward,-length*0.04);
+      solveLeg(a,target,forward.clone().addScaledVector(left,sign*0.35));
+      rotateWorld(a.ankle,footRotations[side]);
+    }
+    if (preset === 'kneel-left' || preset === 'kneel-right') {
+      const frontSide = preset==='kneel-left' ? 'Left' : 'Right';
+      if (side===frontSide) {
+        aim(a.thigh,a.knee,forward.clone().addScaledVector(up,-0.03).addScaledVector(left,sign*0.12));
+        aim(a.knee,a.ankle,up.clone().negate().addScaledVector(forward,0.05));
+        rotateWorld(a.ankle,footRotations[side]);
+      } else {
+        aim(a.thigh,a.knee,up.clone().negate().addScaledVector(forward,-0.15).addScaledVector(left,sign*0.10));
+        aim(a.knee,a.ankle,forward.clone().negate().addScaledVector(up,-0.05));
+      }
+    }
+    if (preset === 'slide') {
+      aim(a.thigh,a.knee,up.clone().negate().addScaledVector(forward,0.65).addScaledVector(left,sign*0.12));
+      aim(a.knee,a.ankle,forward.clone().negate().addScaledVector(up,-0.08).addScaledVector(left,sign*0.10));
+    }
   }
   if (preset === 'wide') {
     const tilt = new THREE.Quaternion().setFromAxisAngle(left,THREE.MathUtils.degToRad(10));
@@ -116,5 +177,11 @@ export function applyPosePreset(model, preset) {
     model.angles.set(bone, [euler.x,euler.y,euler.z].map(v => Math.round(THREE.MathUtils.radToDeg(v))));
   }
   model.root.updateMatrixWorld(true);
-  return preset === 'wide' ? Math.max(0,groundY-ankleHeight()) : 0;
+  if (!usesLegs) return 0;
+  let contact = ankleHeight();
+  if (preset==='slide' || preset==='kneel-left' || preset==='kneel-right') {
+    const knees = preset==='slide' ? ['Left','Right'] : [preset==='kneel-left' ? 'Right' : 'Left'];
+    for (const side of knees) contact=Math.min(contact,position(rig[side].knee).y-thighLengths[side]*0.02);
+  }
+  return groundY-contact;
 }

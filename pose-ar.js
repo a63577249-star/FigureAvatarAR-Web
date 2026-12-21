@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { USDZExporter } from 'three/addons/exporters/USDZExporter.js';
-import { applyPosePreset, supportsPosePresets, supportsWideStance } from './pose-presets.js?v=formation-20261222';
+import { applyPosePreset, supportsPosePresets, supportsWideStance } from './pose-presets.js?v=formation-reference-20261223';
 
 const BONE_DEFS=[['hip','腰'],['supine','胴の付け根'],['chest','胸'],['neck','首'],['head','頭'],['LeftShoulder','左肩'],['LeftUpperArm','左上腕'],['LeftElbow','左ひじ'],['LeftWrist','左手首'],['RightShoulder','右肩'],['RightUpperArm','右上腕'],['RightElbow','右ひじ'],['RightWrist','右手首'],['LeftUpperLeg','左脚'],['LeftKnee','左ひざ'],['LeftAnkle','左足首'],['RightUpperLeg','右脚'],['RightKnee','右ひざ'],['RightAnkle','右足首']];
 const $=s=>document.querySelector(s), viewport=$('#viewport'), status=$('#status'), files=$('#files'), modelSelect=$('#models'), jointSelect=$('#joint');
@@ -27,9 +27,11 @@ function setGroundOffset(model,value){
   model.root.updateMatrixWorld(true);
 }
 function setDisplayScale(model,value){
-  const ratio=(model.groundOffset||0)/Math.max(model.root.scale.y,1e-8);
+  const offset=(model.groundOffset||0)*value/Math.max(model.scaleFactor||1,1e-8);
   model.root.scale.copy(model.scaleBase).multiplyScalar(value);
-  setGroundOffset(model,ratio*model.root.scale.y);
+  model.root.position.copy(model.basePosition).multiplyScalar(value);
+  model.groundOffset=0;
+  setGroundOffset(model,offset);
   model.scaleFactor=value;
 }
 function capturePose(model){
@@ -161,7 +163,7 @@ function prepareModel(model){
   const normalized=new THREE.Box3().setFromObject(model.root),size=normalized.getSize(new THREE.Vector3());
   model.root.position.sub(normalized.getCenter(new THREE.Vector3()));
   model.root.position.y+=size.y/2;
-  model.scaleBase=model.root.scale.clone();model.scaleFactor=1;
+  model.scaleBase=model.root.scale.clone();model.basePosition=model.root.position.clone();model.scaleFactor=1;
   model.radius=size.length();model.baseWidth=Math.max(size.x,.25);
   model.stage=new THREE.Group();model.stage.name=model.name+'_position';
   model.stage.add(model.root);scene.add(model.stage);model.stage.updateMatrixWorld(true);
@@ -363,13 +365,17 @@ $('#ginyu-team').addEventListener('click',()=>{
   const team=models.filter(m=>m.stage.visible&&supportsWideStance(m.bones)).slice(0,5);
   if(team.length<5)return;
   const roles=['ginyu','jeice','burter','recoome','guldo'];
-  // Captain in the center, with the four members around him.
-  const slots=[[0,.15],[.95,.55],[1,-.35],[-1,-.35],[-.95,.55]];
-  const before=team.map(model=>({model,position:model.stage.position.clone(),pose:capturePose(model)}));
-  const spacing=Math.max(1.05,...team.map(m=>m.baseWidth*m.scaleFactor))+.18;
+  // Match the reference: Ginyu in front, Jeice behind him, Recoome and
+  // Burter at the back, and Guldo at the front left.
+  const slots=[[0,.65],[.05,-.10],[1.05,-.65],[-1,-.65],[-1,.65]];
+  const scales=[1,.96,1.10,1.06,.64];
+  const before=team.map(model=>({model,position:model.stage.position.clone(),scale:model.scaleFactor,pose:capturePose(model)}));
+  // Keep the figures close enough to overlap visually, as in the reference.
+  const spacing=.95;
   try{
     team.forEach((model,i)=>{
       setGroundOffset(model,0);
+      setDisplayScale(model,scales[i]);
       setGroundOffset(model,applyPosePreset(model,roles[i]));
       model.stage.position.set(slots[i][0]*spacing,0,slots[i][1]);
       model.stage.updateMatrixWorld(true);
@@ -378,6 +384,7 @@ $('#ginyu-team').addEventListener('click',()=>{
     setStatus('5体に特戦隊のポーズと隊形を適用しました。各モデルを個別に調整できます。');
   }catch(error){
     for(const entry of before){
+      setGroundOffset(entry.model,0);setDisplayScale(entry.model,entry.scale);
       entry.model.stage.position.copy(entry.position);restorePose(entry.model,entry.pose);
       entry.model.stage.updateMatrixWorld(true);
     }
@@ -387,9 +394,12 @@ $('#ginyu-team').addEventListener('click',()=>{
 });
 $('#undo-team').addEventListener('click',()=>{
   if(!teamUndo)return;
-  for(const {model,position,pose} of teamUndo){
+  for(const {model,position,scale,pose} of teamUndo){
+    setGroundOffset(model,0);setDisplayScale(model,scale);
     model.stage.position.copy(position);restorePose(model,pose);model.stage.updateMatrixWorld(true);
   }
-  teamUndo=null;syncModelPanel();updateMarkers();refreshPoseButtons();invalidateAr();
+  teamUndo=null;syncModelPanel();$('#scale').value=String(active.scaleFactor);
+  $('#scale-value').textContent=active.scaleFactor.toFixed(2)+'倍';
+  updateMarkers();refreshPoseButtons();invalidateAr();
   setStatus('特戦隊の配置と姿勢を元に戻しました。');
 });

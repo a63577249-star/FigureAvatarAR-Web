@@ -110,17 +110,35 @@ export function applyPosePreset(model, preset) {
       model.root.updateMatrixWorld(true);
     }
   }
-  // Arm directions are expressed in the model's left/up/forward frame.
-  // Each pair describes the upper arm and forearm for one side.
+  // Directions use the original model's left/up/forward frame.
+  // The captain kneels with arms spread; the others surround him.
   const squadArms = {
-    ginyu: {Left:[[1,.12,.25],[.95,-.25,.25]],Right:[[-1,-.12,.25],[-.95,-.4,.25]]},
-    jeice: {Left:[[.85,.8,.15],[.45,.9,.15]],Right:[[-1,-.15,.2],[-.9,-.4,.15]]},
-    burter: {Left:[[1,-.15,.15],[1,.15,.15]],Right:[[-.75,.8,.2],[-.25,1,.1]]},
-    recoome: {Left:[[1,.05,.15],[-.25,1,.15]],Right:[[-1,.05,.15],[.25,1,.15]]},
-    guldo: {Left:[[.8,-.55,.25],[-.35,.8,.5]],Right:[[-.8,-.55,.25],[.35,.8,.5]]}
+    ginyu: {Left:[[.85,-.65,.25],[.85,-.60,.35]],Right:[[-.85,-.65,.25],[-.85,-.60,.35]]},
+    jeice: {Left:[[.15,1,.15],[-.15,1,.05]],Right:[[-.7,.35,.40],[.65,.8,.35]]},
+    burter: {Left:[[1,.28,.05],[1,.25,.05]],Right:[[-1,.28,.05],[-1,.25,.05]]},
+    recoome: {Left:[[-.75,-.5,-.25],[.15,-.3,-1]],Right:[[.85,.8,.05],[.85,.8,.05]]},
+    guldo: {Left:[[.55,-.55,.45],[-.65,.85,.55]],Right:[[-.55,-.55,.45],[.65,.85,.55]]}
   };
   const directionFrom = ([x,y,z]) => left.clone().multiplyScalar(x)
     .addScaledVector(up,y).addScaledVector(forward,z);
+  if (squad) {
+    const turn = preset==='recoome' ? 145 : preset==='jeice' ? -12 : 0;
+    if (turn) {
+      const q=new THREE.Quaternion().setFromAxisAngle(up,THREE.MathUtils.degToRad(turn));
+      rotateWorld(rig.hip,rig.hip.getWorldQuaternion(new THREE.Quaternion()).premultiply(q));
+      model.root.updateMatrixWorld(true);
+    }
+    if (rig.spine && (preset==='ginyu' || preset==='burter')) {
+      const q=new THREE.Quaternion().setFromAxisAngle(left,THREE.MathUtils.degToRad(preset==='burter'?25:12));
+      rotateWorld(rig.spine,rig.spine.getWorldQuaternion(new THREE.Quaternion()).premultiply(q));
+      model.root.updateMatrixWorld(true);
+    }
+    if (preset==='recoome') {
+      const q=new THREE.Quaternion().setFromAxisAngle(up,THREE.MathUtils.degToRad(-65));
+      rotateWorld(rig.head,rig.head.getWorldQuaternion(new THREE.Quaternion()).premultiply(q));
+      model.root.updateMatrixWorld(true);
+    }
+  }
   for (const side of ['Left','Right']) {
     const a = rig[side], sign = side === 'Left' ? 1 : -1;
     let direction;
@@ -143,13 +161,35 @@ export function applyPosePreset(model, preset) {
     if (driver !== a.upper) aim(a.upper, a.elbow, direction);
     const forearm=squad ? directionFrom(squadArms[preset][side][1]) : direction;
     aim(a.elbow, a.wrist, forearm);
-    if (squad) {
+    if (preset==='ginyu') {
+      // Right foot planted in front, left knee down and shin behind.
+      if (side==='Right') {
+        aim(a.thigh,a.knee,directionFrom([-.12,-.10,1]));
+        aim(a.knee,a.ankle,directionFrom([-.04,-1,.08]));
+        rotateWorld(a.ankle,footRotations[side]);
+      } else {
+        aim(a.thigh,a.knee,directionFrom([.12,-1,-.08]));
+        aim(a.knee,a.ankle,directionFrom([.05,.08,-1]));
+        const toeDown=new THREE.Quaternion().setFromAxisAngle(left,THREE.MathUtils.degToRad(55));
+        rotateWorld(a.ankle,footRotations[side].clone().premultiply(toeDown));
+      }
+    } else if (preset==='burter') {
+      if (side==='Left') {
+        aim(a.thigh,a.knee,directionFrom([.18,.20,1]));
+        aim(a.knee,a.ankle,directionFrom([0,-1,-.25]));
+      } else {
+        aim(a.thigh,a.knee,directionFrom([-.1,-1,-.12]));
+        aim(a.knee,a.ankle,directionFrom([0,-1,.05]));
+        rotateWorld(a.ankle,footRotations[side]);
+      }
+    } else if (squad) {
       model.root.updateMatrixWorld(true);
       const length=thighLengths[side]+position(a.knee).distanceTo(position(a.ankle));
-      const crouch=preset==='guldo' ? .63 : preset==='ginyu' ? .72 : .94;
-      const spread=preset==='guldo' ? .25 : preset==='ginyu' ? .28 : .18;
+      const crouch=preset==='guldo' ? .60 : preset==='jeice' ? .87 : .97;
+      const spread=preset==='guldo' ? .42 : preset==='jeice' ? .30 : .16;
       const target=position(a.thigh).addScaledVector(up,-length*crouch)
-        .addScaledVector(left,sign*length*spread);
+        .addScaledVector(left,sign*length*spread)
+        .addScaledVector(forward,preset==='jeice' && side==='Left' ? -length*.20 : 0);
       solveLeg(a,target,forward.clone().addScaledVector(left,sign*.3));
       rotateWorld(a.ankle,footRotations[side]);
     }
@@ -204,6 +244,10 @@ export function applyPosePreset(model, preset) {
   model.root.updateMatrixWorld(true);
   if (!usesLegs) return 0;
   let contact = ankleHeight();
+  if (preset==='ginyu') {
+    contact=Math.min(position(rig.Right.ankle).y,position(rig.Left.knee).y-thighLengths.Left*.05);
+  }
+  if (preset==='burter') contact=position(rig.Right.ankle).y;
   if (preset==='slide' || preset==='kneel-left' || preset==='kneel-right') {
     const knees = preset==='slide' ? ['Left','Right'] : [preset==='kneel-left' ? 'Right' : 'Left'];
     for (const side of knees) contact=Math.min(contact,position(rig[side].knee).y-thighLengths[side]*0.02);

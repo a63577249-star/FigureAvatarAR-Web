@@ -1040,7 +1040,8 @@ function unifyAdjacentMeshSeamWeights(entries,boneCount,rootSize){
       const radius=Math.max(height*0.10,rootSize*0.08);
       if(shoulderDistance>=radius)continue;
       const falloff=THREE.MathUtils.clamp(1-shoulderDistance/radius,0,1);
-      const blend=0.82*falloff*falloff*(3-2*falloff)*lateralFade*axialFade,shoulderIndex=indexByName.get(shoulder.name),upperArmIndex=indexByName.get(upperArm.name);
+      const belowSocket=1-smoothRange(y,shoulder.position.y-height*0.015,shoulder.position.y+height*0.018);
+      const blend=0.82*falloff*falloff*(3-2*falloff)*lateralFade*axialFade*belowSocket,shoulderIndex=indexByName.get(shoulder.name),upperArmIndex=indexByName.get(upperArm.name);
       const values=readInfluences(index,weight,offset);
       for(const [bone,value] of values)values.set(bone,value*(1-blend));
       values.set(shoulderIndex,(values.get(shoulderIndex)||0)+blend*0.78);
@@ -1065,7 +1066,8 @@ function unifyAdjacentMeshSeamWeights(entries,boneCount,rootSize){
         if(along< -height*0.055||along>height*0.15)continue;
         const radial=Math.hypot(dx-axis.x*along,dy-axis.y*along,dz-axis.z*along);
         const lateral=(positions[vertex*3]-center.x)*lateralSign;
-        const strength=smoothRange(along,-height*0.008,height*0.045)
+        const belowSocket=1-smoothRange(positions[vertex*3+1],origin.y-height*0.015,origin.y+height*0.018);
+        const strength=belowSocket*smoothRange(along,-height*0.008,height*0.045)
           *(1-smoothRange(along,height*0.09,height*0.15))
           *(1-smoothRange(radial,height*0.045,height*0.09))
           *smoothRange(lateral,Math.abs(origin.x-center.x)*0.65,Math.abs(origin.x-center.x)*0.95);

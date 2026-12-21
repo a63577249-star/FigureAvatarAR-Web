@@ -290,6 +290,7 @@ async function generateMeshWeights(entry,bonesByName,rootSize){
   const skipCoincidentGroups=phoneViewport&&count>60000;
   if(!lightweightPhoneMode)setStatus('独立した袖や服のパーツを確認しています…');
   const diffusionGraph=lightweightPhoneMode?null:await makeSurfaceDiffusionGraph(geometry,rootVertices,count);
+  entry.finalSurfaceGraph=diffusionGraph;
   const armSurfaceComponents=diffusionGraph?classifyArmSurfaceComponents(diffusionGraph,segmentData,rootVertices,modelBounds,rootSize):null;
   const armSurfaceComponentCount=armSurfaceComponents?armSurfaceComponents.reduce((sum,flag)=>sum+flag,0):0;
   const headBoneY=BONE_DEFS.find(bone=>bone.name==='head')?.position?.y??modelBounds.max.y;
@@ -1192,6 +1193,49 @@ function unifyAdjacentMeshSeamWeights(entries,boneCount,rootSize){
         writeInfluences(index,weight,offset,values);
       }
     }
+    // Smooth the final shoulder/chest transition along connected surfaces.
+    // Limit changes to the same shoulder chain so the opposite arm stays put.
+    const graph=entry.finalSurfaceGraph;
+    if(graph){
+      const chest=indexByName.get('chest');
+      const sockets=['Left','Right'].map(side=>({
+        origin:BONE_DEFS[indexByName.get(`${side}Shoulder`)].position,
+        bones:[chest,indexByName.get(`${side}Shoulder`),indexByName.get(`${side}UpperArm`)]
+      }));
+      const candidates=[];
+      for(let vertex=0;vertex<positions.length/3;vertex++){
+        if(protectedVertices.get(entry)?.has(vertex))continue;
+        const x=positions[vertex*3],y=positions[vertex*3+1],z=positions[vertex*3+2];
+        const distances=sockets.map(({origin})=>Math.hypot(x-origin.x,y-origin.y,z-origin.z));
+        const side=distances[0]<distances[1]?0:1;
+        const strength=0.45*(1-smoothRange(distances[side],height*0.07,height*0.14))
+          *smoothRange(distances[1-side]-distances[side],0,height*0.04);
+        if(strength>0)candidates.push({vertex,side,strength});
+      }
+      for(let iteration=0;iteration<4;iteration++){
+        const previousIndex=index.array.slice(),previousWeight=weight.array.slice();
+        for(const {vertex,side,strength} of candidates){
+          const start=graph.offsets[vertex],end=graph.offsets[vertex+1];
+          if(start===end)continue;
+          const bones=sockets[side].bones,offset=vertex*4,values=readInfluences(index,weight,offset);
+          const mass=bones.reduce((sum,bone)=>sum+(values.get(bone)||0),0);
+          if(mass<=1e-8)continue;
+          const average=new Map(bones.map(bone=>[bone,0]));
+          for(let edge=start;edge<end;edge++){
+            const neighbor=graph.neighbors[edge]*4,edgeWeight=graph.weights[edge];
+            for(let slot=0;slot<4;slot++){
+              const bone=previousIndex[neighbor+slot];
+              if(average.has(bone))average.set(bone,average.get(bone)+previousWeight[neighbor+slot]*edgeWeight);
+            }
+          }
+          const sum=[...average.values()].reduce((a,b)=>a+b,0);
+          if(sum<=1e-8)continue;
+          for(const bone of bones)values.set(bone,(values.get(bone)||0)*(1-strength)+mass*average.get(bone)/sum*strength);
+          writeInfluences(index,weight,offset,values);
+        }
+      }
+    }
+    entry.finalSurfaceGraph=null;
     // Split vertices at UV and normal seams can occupy exactly the same
     // position while having different surface neighbors. Match their final
     // skin weights so a bend cannot pull the seam into long spikes.

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { USDZExporter } from 'three/addons/exporters/USDZExporter.js';
+import { createInkBaker } from './ar-ink.js?v=opaque-ink-20261226';
 import { applyPosePreset, supportsPosePresets, supportsWideStance } from './pose-presets.js?v=jeice-guldo-20261224';
 
 const BONE_DEFS=[['hip','腰'],['supine','胴の付け根'],['chest','胸'],['neck','首'],['head','頭'],['LeftShoulder','左肩'],['LeftUpperArm','左上腕'],['LeftElbow','左ひじ'],['LeftWrist','左手首'],['RightShoulder','右肩'],['RightUpperArm','右上腕'],['RightElbow','右ひじ'],['RightWrist','右手首'],['LeftUpperLeg','左脚'],['LeftKnee','左ひざ'],['LeftAnkle','左足首'],['RightUpperLeg','右脚'],['RightKnee','右ひざ'],['RightAnkle','右足首']];
@@ -326,7 +327,7 @@ function prepareArMaterials(){
   }
   return {prepare,dispose:()=>owned.forEach(item=>item.dispose())};
 }
-function bakeModel(model,arMaterials){
+function bakeModel(model,arMaterials,inkBaker){
   model.stage.updateMatrixWorld(true);
   const copy=new THREE.Group();copy.name=model.name+'_AR';
   model.root.traverseVisible(o=>{
@@ -354,7 +355,11 @@ function bakeModel(model,arMaterials){
       }
       index.needsUpdate=true;
     }
-    const mesh=new THREE.Mesh(geometry,arMaterials.prepare(o.material));mesh.name=o.name;copy.add(mesh);
+    if(!geometry.getAttribute('normal'))geometry.computeVertexNormals();
+    const ink=inkBaker.convert(geometry,o.material);
+    if(ink)geometry.dispose();
+    const mesh=new THREE.Mesh(ink?.geometry||geometry,ink?.material||arMaterials.prepare(o.material));
+    mesh.name=o.name;copy.add(mesh);
   });
   copy.updateMatrixWorld(true);
   return copy;
@@ -364,16 +369,20 @@ $('#make-ar').addEventListener('click',async()=>{
   const button=$('#make-ar');button.disabled=true;setStatus('表示中のモデルをAR用データに変換しています…');
   const snapshot=new THREE.Group();
   const arMaterials=prepareArMaterials();
+  const inkBaker=createInkBaker();
   try{
-    for(const model of models)if(model.stage.visible)snapshot.add(bakeModel(model,arMaterials));
+    for(const model of models)if(model.stage.visible)snapshot.add(bakeModel(model,arMaterials,inkBaker));
     const arScene=new THREE.Scene();arScene.add(snapshot);arScene.updateMatrixWorld(true);
     const bytes=await new USDZExporter().parseAsync(arScene,{quickLookCompatible:true,includeAnchoringProperties:true});
     if(arUrl)URL.revokeObjectURL(arUrl);
     arUrl=URL.createObjectURL(new Blob([bytes],{type:'model/vnd.usdz+zip'}));
     const link=$('#ar-link');link.href=arUrl;link.setAttribute('aria-disabled','false');
-    link.textContent='表示中のモデルをARで配置';setStatus('ARデータを準備しました。下のリンクからARを開けます。');
+    link.textContent='表示中のモデルをARで配置';
+    setStatus(inkBaker.count
+      ? `ARデータを準備しました。黒い文字素材 ${inkBaker.count} 個をメッシュに変換しました。`
+      : 'ARデータを準備しました。下のリンクからARを開けます。');
   }catch(e){console.error(e);setStatus('ARデータの作成に失敗しました: '+(e?.message||e));}
-  finally{snapshot.traverse(o=>o.geometry?.dispose());arMaterials.dispose();button.disabled=false;}
+  finally{snapshot.traverse(o=>o.geometry?.dispose());arMaterials.dispose();inkBaker.dispose();button.disabled=false;}
 });
 function animate(){requestAnimationFrame(animate);controls.update();updateMarkers();renderer.render(scene,camera)}animate();window.addEventListener('beforeunload',()=>{if(arUrl)URL.revokeObjectURL(arUrl)});
 

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { USDZExporter } from 'three/addons/exporters/USDZExporter.js';
-import { applyPosePreset, supportsPosePresets } from './pose-presets.js?v=pose-presets-20261218';
+import { applyPosePreset, supportsPosePresets, supportsWideStance } from './pose-presets.js?v=wide-stance-20261219';
 
 const BONE_DEFS=[['hip','腰'],['supine','胴の付け根'],['chest','胸'],['neck','首'],['head','頭'],['LeftShoulder','左肩'],['LeftUpperArm','左上腕'],['LeftElbow','左ひじ'],['LeftWrist','左手首'],['RightShoulder','右肩'],['RightUpperArm','右上腕'],['RightElbow','右ひじ'],['RightWrist','右手首'],['LeftUpperLeg','左脚'],['LeftKnee','左ひざ'],['LeftAnkle','左足首'],['RightUpperLeg','右脚'],['RightKnee','右ひざ'],['RightAnkle','右足首']];
 const $=s=>document.querySelector(s), viewport=$('#viewport'), status=$('#status'), files=$('#files'), modelSelect=$('#models'), jointSelect=$('#joint');
@@ -19,12 +19,27 @@ function populateJoints(){jointSelect.replaceChildren();const labels=new Map(BON
 function makeMarkers(){clearMarkers();if(!active)return;const radius=Math.max(active.radius*.018,.012);for(const [name,bone] of active.bones){const mesh=new THREE.Mesh(new THREE.SphereGeometry(radius,14,10),new THREE.MeshBasicMaterial({color:0x55d6f4,depthTest:false}));mesh.name=name;mesh.renderOrder=999;mesh.userData.bone=bone;markerRoot.add(mesh)}const connections=[];for(const [,bone] of active.bones)if(bone.parent?.isBone&&active.bones.has(bone.parent.name))connections.push(bone);if(connections.length){const geometry=new THREE.BufferGeometry();geometry.setAttribute('position',new THREE.Float32BufferAttribute(new Float32Array(connections.length*6),3));boneLines=new THREE.LineSegments(geometry,new THREE.LineBasicMaterial({color:0x55d6f4,transparent:true,opacity:.72,depthTest:false}));boneLines.renderOrder=998;boneLines.userData.bones=connections;scene.add(boneLines)}updateMarkers()}
 function updateMarkers(){if(!active)return;active.root.updateMatrixWorld(true);for(const marker of markerRoot.children){marker.position.copy(marker.userData.bone.getWorldPosition(new THREE.Vector3()));marker.material.color.set(marker.name===jointSelect.value?0xffaa58:(dragged===marker?0xff7c47:0x55d6f4))}if(boneLines){const positions=boneLines.geometry.attributes.position.array;boneLines.userData.bones.forEach((bone,i)=>{const a=bone.parent.getWorldPosition(new THREE.Vector3()),b=bone.getWorldPosition(new THREE.Vector3());positions.set(a.toArray(),i*6);positions.set(b.toArray(),i*6+3)});boneLines.geometry.attributes.position.needsUpdate=true;boneLines.geometry.computeBoundingSphere()}}
 function chosenJoint(){return active?.bones.get(jointSelect.value)}
+function setGroundOffset(model,value){
+  const previous=model.groundOffset||0;
+  model.root.position.y+=value-previous;
+  model.groundOffset=value;
+  model.root.updateMatrixWorld(true);
+}
+function setDisplayScale(model,value){
+  const ratio=(model.groundOffset||0)/Math.max(model.root.scale.y,1e-8);
+  model.root.scale.copy(model.scaleBase).multiplyScalar(value);
+  setGroundOffset(model,ratio*model.root.scale.y);
+  model.scaleFactor=value;
+}
 function capturePose(model){
-  return new Map([...model.rest.keys()].map(bone=>[bone,{
+  const snapshot=new Map([...model.rest.keys()].map(bone=>[bone,{
     rotation:bone.quaternion.clone(),angles:[...(model.angles.get(bone)||[0,0,0])]
   }]));
+  snapshot.groundOffset=model.groundOffset||0;
+  return snapshot;
 }
 function restorePose(model,snapshot){
+  setGroundOffset(model,snapshot.groundOffset||0);
   for(const [bone,entry] of snapshot){
     bone.quaternion.copy(entry.rotation);model.angles.set(bone,[...entry.angles]);
   }
@@ -48,6 +63,7 @@ function writeSavedPoses(model,poses){
   catch{setStatus('姿勢を保存できませんでした。ブラウザーの保存容量や設定を確認してください。');return false;}
 }
 function applySavedPose(model,pose){
+  setGroundOffset(model,(Number.isFinite(pose.groundOffset)?pose.groundOffset:0)*model.root.scale.y);
   let count=0;
   for(const [name,q] of Object.entries(pose.rotations||{})){
     const bone=model.bones.get(name);
@@ -94,7 +110,7 @@ $('#save-pose').addEventListener('click',()=>{
   const poses=readSavedPoses(active),existing=poses.findIndex(p=>p.name===name);
   if(existing>=0&&!confirm(`${name}を現在の姿勢で上書きしますか？`))return;
   const rotations=Object.fromEntries([...active.bones].map(([boneName,bone])=>[boneName,bone.quaternion.toArray()]));
-  const pose={name,rotations};
+  const pose={name,rotations,groundOffset:(active.groundOffset||0)/Math.max(active.root.scale.y,1e-8)};
   if(existing>=0)poses[existing]=pose;else poses.push(pose);
   if(writeSavedPoses(active,poses)){
     $('#pose-name').value='';refreshSavedPoses();setStatus(`${name}を保存しました。`);
@@ -102,7 +118,9 @@ $('#save-pose').addEventListener('click',()=>{
 });
 function refreshPoseButtons(){
   const supported=Boolean(active&&supportsPosePresets(active.bones));
-  document.querySelectorAll('[data-pose]').forEach(button=>button.disabled=!supported);
+  document.querySelectorAll('[data-pose]').forEach(button=>{
+    button.disabled=!supported||(button.dataset.pose==='wide'&&!supportsWideStance(active.bones));
+  });
   $('#undo-pose').disabled=!active?.poseUndo;
   refreshSavedPoses();
   $('#pose-help').textContent=!active?'対応する人型モデルを読み込むと使えます。適用後も関節を個別に調整できます。'
@@ -113,7 +131,9 @@ document.querySelectorAll('[data-pose]').forEach(button=>button.addEventListener
   if(!active||!supportsPosePresets(active.bones))return;
   const before=capturePose(active);
   try{
-    applyPosePreset(active,button.dataset.pose);
+    setGroundOffset(active,0);
+    const offset=applyPosePreset(active,button.dataset.pose);
+    setGroundOffset(active,offset);
     active.poseUndo=before;showAngles();updateMarkers();invalidateAr();refreshPoseButtons();
     setStatus(`${button.textContent}の姿勢を適用しました。関節を個別に調整できます。`);
   }catch(error){
@@ -129,12 +149,29 @@ $('#undo-pose').addEventListener('click',()=>{
 function applyJointAngles(bone,angles){bone.quaternion.copy(active.rest.get(bone)).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(THREE.MathUtils.degToRad(angles[0]),THREE.MathUtils.degToRad(angles[1]),THREE.MathUtils.degToRad(angles[2]),'XYZ')))}
 function setAngles(){if(!active)return;const bone=chosenJoint();if(!bone)return;const xyz=['#x','#y','#z'].map(s=>Number($(s).value));active.angles.set(bone,xyz);$('#xv').textContent=xyz[0]+'°';$('#yv').textContent=xyz[1]+'°';$('#zv').textContent=xyz[2]+'°';applyJointAngles(bone,xyz);updateMarkers();invalidateAr()}
 function invalidateAr(){if(arUrl){URL.revokeObjectURL(arUrl);arUrl=null}$('#ar-link').removeAttribute('href');$('#ar-link').setAttribute('aria-disabled','true');$('#ar-link').textContent='準備後にここからARを開く'}
-function selectModel(index){if(active)scene.remove(active.root);active=models[index];scene.add(active.root);const box=new THREE.Box3().setFromObject(active.root);const center=box.getCenter(new THREE.Vector3());active.root.position.sub(center);active.root.position.y+=box.getSize(new THREE.Vector3()).y/2;active.root.scale.setScalar(1);active.scaleBase=active.root.scale.clone();active.radius=box.getSize(new THREE.Vector3()).length();active.root.updateMatrixWorld(true);controls.target.set(0,box.getSize(new THREE.Vector3()).y*.45,0);camera.position.set(0,box.getSize(new THREE.Vector3()).y*.55,Math.max(active.radius*1.35,.5));camera.near=Math.max(active.radius/1000,.001);camera.far=Math.max(active.radius*20,100);camera.updateProjectionMatrix();populateJoints();makeMarkers();$('#scale').value='1';$('#scale-value').textContent='1.00倍';disableControls(false);refreshPoseButtons();if(jointSelect.options.length)showAngles();invalidateAr();setStatus(`${active.name}を表示中（関節 ${active.bones.size} 個）。一覧からモデルを切り替え、青い点をドラッグして関節を動かせます。`)}
+function selectModel(index){
+  if(active)scene.remove(active.root);
+  active=models[index];scene.add(active.root);
+  const box=new THREE.Box3().setFromObject(active.root),size=box.getSize(new THREE.Vector3());
+  if(!active.centered){
+    active.root.position.sub(box.getCenter(new THREE.Vector3()));
+    active.root.position.y+=size.y/2;
+    active.scaleBase=active.root.scale.clone();active.scaleFactor=1;active.centered=true;
+  }
+  active.radius=size.length();active.root.updateMatrixWorld(true);
+  controls.target.set(0,size.y*.45,0);
+  camera.position.set(0,size.y*.55,Math.max(active.radius*1.35,.5));
+  camera.near=Math.max(active.radius/1000,.001);camera.far=Math.max(active.radius*20,100);camera.updateProjectionMatrix();
+  populateJoints();makeMarkers();
+  $('#scale').value=String(active.scaleFactor);$('#scale-value').textContent=active.scaleFactor.toFixed(2)+'倍';
+  disableControls(false);refreshPoseButtons();if(jointSelect.options.length)showAngles();invalidateAr();
+  setStatus(`${active.name}を表示中（関節 ${active.bones.size} 個）。一覧からモデルを切り替え、青い点をドラッグして関節を動かせます。`);
+}
 function showAngles(){const b=chosenJoint();if(!b)return;const angles=active.angles.get(b)||[0,0,0];['#x','#y','#z'].forEach((s,i)=>{$(s).value=angles[i];$(s+'v').textContent=angles[i]+'°'});}
 files.addEventListener('change',async()=>{const picked=[...files.files].filter(f=>f.name.toLowerCase().endsWith('.glb'));if(!picked.length){setStatus('GLBファイルを選択してください。');return}setStatus(`${picked.length}個のGLBを読み込んでいます…`);for(const file of picked){try{const buffer=await file.arrayBuffer();const poseKey=await poseModelKey(buffer,file);const gltf=await loader.parseAsync(buffer,'');const root=gltf.scene;root.name=file.name.replace(/\.glb$/i,'');const bones=new Map();root.traverse(o=>{if(o.isBone&&!bones.has(o.name))bones.set(o.name,o)});if(bones.size===0)throw new Error('ボーンがありません。先にリギング済みGLBを保存してください。');const rest=new Map([...bones.values()].map(b=>[b,b.quaternion.clone()]));const angles=new Map([...bones.values()].map(b=>[b,[0,0,0]]));const bounds=new THREE.Box3().setFromObject(root);const model={name:root.name,root,bones,rest,angles,poseKey,radius:bounds.getSize(new THREE.Vector3()).length()};models.push(model);const op=document.createElement('option');op.value=String(models.length-1);op.textContent=model.name;modelSelect.append(op)}catch(e){console.error(e);setStatus(`${file.name}: 読み込み失敗 — ${e.message}`)}}if(models.length){modelSelect.disabled=false;modelSelect.value=String(models.length-1);selectModel(models.length-1)}});
 modelSelect.addEventListener('change',()=>selectModel(Number(modelSelect.value)));jointSelect.addEventListener('change',showAngles);['#x','#y','#z'].forEach(s=>$(s).addEventListener('input',setAngles));
-$('#scale').addEventListener('input',()=>{if(!active)return;const v=Number($('#scale').value);active.root.scale.copy(active.scaleBase).multiplyScalar(v);$('#scale-value').textContent=v.toFixed(2)+'倍';updateMarkers();invalidateAr()});
-$('#reset-joint').addEventListener('click',()=>{const b=chosenJoint();if(!b)return;active.angles.set(b,[0,0,0]);applyJointAngles(b,[0,0,0]);showAngles();updateMarkers();invalidateAr()});$('#reset-all').addEventListener('click',()=>{for(const [b,q] of active.rest){active.angles.set(b,[0,0,0]);b.quaternion.copy(q)}$('#scale').value='1';active.root.scale.copy(active.scaleBase);$('#scale-value').textContent='1.00倍';showAngles();updateMarkers();invalidateAr()});
+$('#scale').addEventListener('input',()=>{if(!active)return;const v=Number($('#scale').value);setDisplayScale(active,v);$('#scale-value').textContent=v.toFixed(2)+'倍';updateMarkers();invalidateAr()});
+$('#reset-joint').addEventListener('click',()=>{const b=chosenJoint();if(!b)return;active.angles.set(b,[0,0,0]);applyJointAngles(b,[0,0,0]);showAngles();updateMarkers();invalidateAr()});$('#reset-all').addEventListener('click',()=>{for(const [b,q] of active.rest){active.angles.set(b,[0,0,0]);b.quaternion.copy(q)}setGroundOffset(active,0);setDisplayScale(active,1);$('#scale').value='1';$('#scale-value').textContent='1.00倍';showAngles();updateMarkers();invalidateAr()});
 $('#drag-toggle').addEventListener('click',e=>{dragMode=!dragMode;controls.enabled=!dragMode;e.currentTarget.textContent=`関節をつかんで動かす：${dragMode?'ON':'OFF'}`;e.currentTarget.setAttribute('aria-pressed',String(dragMode));dragged=null;$('#direct-help').textContent=dragMode?'青い関節点をドラッグすると、動かした分だけ角度が積み上がります。視点操作は停止中です。':'一覧で関節を選び、角度スライダーで細かく調整できます。';setStatus(dragMode?'ドラッグ操作中：青い関節点をつかんで動かしてください。':'関節操作を選択してください。青い点をドラッグするか、角度スライダーを動かせます。')});
 function hitMarker(event){const rect=renderer.domElement.getBoundingClientRect(),p=new THREE.Vector2((event.clientX-rect.left)/rect.width*2-1,-((event.clientY-rect.top)/rect.height)*2+1),ray=new THREE.Raycaster();ray.setFromCamera(p,camera);return ray.intersectObjects(markerRoot.children)[0]?.object||null}
 renderer.domElement.addEventListener('pointerdown',e=>{if(!dragMode)return;dragged=hitMarker(e);if(dragged){lastPointer=new THREE.Vector2(e.clientX,e.clientY);renderer.domElement.setPointerCapture(e.pointerId);jointSelect.value=dragged.name;showAngles();e.preventDefault()}});renderer.domElement.addEventListener('pointermove',e=>{if(!dragged)return;const dx=e.clientX-lastPointer.x,dy=e.clientY-lastPointer.y,bone=dragged.userData.bone,angles=active.angles.get(bone)||[0,0,0];angles[0]=THREE.MathUtils.clamp(angles[0]-dy*1.2,-180,180);angles[1]=THREE.MathUtils.clamp(angles[1]+dx*1.2,-180,180);active.angles.set(bone,angles);applyJointAngles(bone,angles);lastPointer.set(e.clientX,e.clientY);showAngles();updateMarkers();invalidateAr();e.preventDefault()});renderer.domElement.addEventListener('pointerup',()=>dragged=null);renderer.domElement.addEventListener('pointercancel',()=>dragged=null);

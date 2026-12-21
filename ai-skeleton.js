@@ -141,19 +141,40 @@ function allowedAiToken(logits,coordinateCount,branchCoordinatesRemaining,hasCoo
 
 async function loadAiSessions(ort,executionProvider='webgpu',useCpuEncoder=false,stage='all'){
   const fetchModel=async url=>{
-    const local=localModelFiles.get(url.split('/').pop());
+    const name=url.split('/').pop(),local=localModelFiles.get(name);
     if(local)return await local.arrayBuffer();
+    const knownSize={'encoder_q8.onnx.data':61261824,'decoder_q8.onnx.data':392474624}[name];
     for(let attempt=0;attempt<3;attempt++){
+      const controller=new AbortController();
+      let timer=setTimeout(()=>controller.abort(),60000);
       try{
-        const response=await fetch(url);
+        const response=await fetch(url,{signal:controller.signal});
         if(!response.ok&&response.status>=500&&attempt<2){await new Promise(resolve=>setTimeout(resolve,1000*(attempt+1)));continue;}
         if(!response.ok)throw new Error(`${url.split('/').pop()}の取得に失敗しました（HTTP ${response.status}）。`);
-        return await response.arrayBuffer();
+        const total=Number(response.headers.get('content-length'))||knownSize;
+        if(!total||!response.body)return await response.arrayBuffer();
+        const output=new Uint8Array(total),reader=response.body.getReader();
+        let received=0,lastPercent=-1;
+        for(;;){
+          clearTimeout(timer);timer=setTimeout(()=>controller.abort(),60000);
+          const {done,value}=await reader.read();
+          if(done)break;
+          if(received+value.length>total)throw new Error(`${name}のサイズが想定と異なります。`);
+          output.set(value,received);received+=value.length;
+          const percent=Math.floor(received/total*100);
+          if(percent!==lastPercent){
+            lastPercent=percent;
+            setStatus(`${name} を取得中 ${percent}%（${(received/1048576).toFixed(1)} / ${(total/1048576).toFixed(1)} MB）`);
+          }
+        }
+        if(received!==total)throw new TypeError('Incomplete download');
+        setStatus(`${name} を取得しました。AIモデルを準備しています…`);
+        return output.buffer;
       }catch(error){
-        if(!(error instanceof TypeError))throw error;
-        if(attempt===2)throw new Error(`${url.split('/').pop()}を取得できません。通信または配信元への接続を確認してください。`);
+        if(!(error instanceof TypeError)&&error.name!=='AbortError')throw error;
+        if(attempt===2)throw new Error(`${name}の取得が中断されました。「PC向けAIのモデルを端末から読み込む」で取得済みの5ファイルを選択してください。`);
         await new Promise(resolve=>setTimeout(resolve,1000*(attempt+1)));
-      }
+      }finally{clearTimeout(timer);}
     }
   };
   const encoderExecutionProvider=useCpuEncoder?'wasm':executionProvider;

@@ -46,8 +46,13 @@ export function supportsWideStance(bones) {
 export function applyPosePreset(model, preset) {
   const rig = resolveHumanoid(model.bones);
   if (!supportsPosePresets(model.bones)) throw new Error('人型の関節を特定できません。');
-  const legPresets = ['wide','crouch','kneel-left','kneel-right','lunge','slide'];
+  const legPresets = ['wide','crouch','kneel-left','kneel-right','lunge','slide',
+    'kick-left','kick-right','pitch-left','pitch-right','follow-left','follow-right'];
   const usesLegs = legPresets.includes(preset);
+  const kick = preset.startsWith('kick-'), pitch = preset.startsWith('pitch-'), follow = preset.startsWith('follow-');
+  const throwing = pitch || follow;
+  const actionSide = preset.endsWith('-left') ? 'Left' : 'Right';
+  const targetSide = actionSide==='Right' ? 1 : -1;
   if (usesLegs && !supportsWideStance(model.bones)) throw new Error('脚の関節を特定できません。');
   for (const [bone, rotation] of model.rest) {
     bone.quaternion.copy(rotation);
@@ -108,6 +113,27 @@ export function applyPosePreset(model, preset) {
       model.root.updateMatrixWorld(true);
     }
   }
+  if (kick && rig.spine) {
+    const lean = new THREE.Quaternion().setFromAxisAngle(left,THREE.MathUtils.degToRad(-12));
+    rotateWorld(rig.spine,rig.spine.getWorldQuaternion(new THREE.Quaternion()).premultiply(lean));
+    model.root.updateMatrixWorld(true);
+  }
+  if (throwing) {
+    // The stride travels toward the glove side of the original stance.
+    const target = left.clone().multiplyScalar(targetSide);
+    const yaw = new THREE.Quaternion().setFromAxisAngle(up,targetSide*THREE.MathUtils.degToRad(45));
+    rotateWorld(rig.hip,rig.hip.getWorldQuaternion(new THREE.Quaternion()).premultiply(yaw));
+    model.root.updateMatrixWorld(true);
+    if (rig.spine) {
+      const axis = new THREE.Vector3().crossVectors(up,target).normalize();
+      const lean = new THREE.Quaternion().setFromAxisAngle(axis,THREE.MathUtils.degToRad(follow?38:9));
+      rotateWorld(rig.spine,rig.spine.getWorldQuaternion(new THREE.Quaternion()).premultiply(lean));
+      model.root.updateMatrixWorld(true);
+    }
+    const look = new THREE.Quaternion().setFromAxisAngle(up,targetSide*THREE.MathUtils.degToRad(20));
+    rotateWorld(rig.head,rig.head.getWorldQuaternion(new THREE.Quaternion()).premultiply(look));
+    model.root.updateMatrixWorld(true);
+  }
   for (const side of ['Left','Right']) {
     const a = rig[side], sign = side === 'Left' ? 1 : -1;
     let direction;
@@ -120,6 +146,16 @@ export function applyPosePreset(model, preset) {
     else if (preset === 'crouch') direction = left.clone().multiplyScalar(sign).addScaledVector(up,-0.10).addScaledVector(forward,0.30);
     else if (preset === 'slide') direction = up.clone().negate().addScaledVector(left,sign*0.38).addScaledVector(forward,-0.38);
     else if (preset === 'lunge') direction = left.clone().multiplyScalar(sign).addScaledVector(up,sign*0.65);
+    else if (kick) direction = left.clone().multiplyScalar(sign).addScaledVector(up,-0.18)
+      .addScaledVector(forward,side===actionSide?-0.55:0.25);
+    else if (throwing) {
+      const target=left.clone().multiplyScalar(targetSide);
+      direction = side===actionSide
+        ? (follow ? target.clone().multiplyScalar(0.65).addScaledVector(forward,0.45).addScaledVector(up,-0.9)
+          : target.clone().multiplyScalar(-0.85).addScaledVector(up,0.12).addScaledVector(forward,0.10))
+        : (follow ? target.clone().multiplyScalar(-0.3).addScaledVector(up,-0.65)
+          : target.clone().multiplyScalar(0.65).addScaledVector(forward,0.25).addScaledVector(up,-0.25));
+    }
     else if (preset === 'kneel-left' || preset === 'kneel-right') direction = left.clone().multiplyScalar(sign).addScaledVector(up,-0.25).addScaledVector(forward,0.12);
     else throw new Error('ポーズが見つかりません。');
     // The editor's shoulder is the arm socket. Other rigs often use a
@@ -127,7 +163,40 @@ export function applyPosePreset(model, preset) {
     const driver = a.editorRig ? a.shoulder : a.upper;
     aim(driver, a.elbow, direction);
     if (driver !== a.upper) aim(a.upper, a.elbow, direction);
-    aim(a.elbow, a.wrist, direction);
+    let forearm=direction;
+    if (throwing && side===actionSide) {
+      const target=left.clone().multiplyScalar(targetSide);
+      forearm=follow ? target.clone().multiplyScalar(0.15).addScaledVector(forward,-0.45).addScaledVector(up,-1)
+        : up.clone().multiplyScalar(0.65).addScaledVector(target,-0.65).addScaledVector(forward,0.12);
+    } else if (throwing && !follow) {
+      forearm=forward.clone().multiplyScalar(0.45).addScaledVector(left,targetSide*0.15).addScaledVector(up,-0.55);
+    }
+    aim(a.elbow, a.wrist, forearm);
+    if (kick) {
+      if (side===actionSide) {
+        aim(a.thigh,a.knee,forward.clone().multiplyScalar(0.85).addScaledVector(up,-0.55).addScaledVector(left,sign*0.08));
+        aim(a.knee,a.ankle,forward.clone().addScaledVector(up,-0.16).addScaledVector(left,sign*0.05));
+      } else {
+        aim(a.thigh,a.knee,up.clone().negate().addScaledVector(forward,0.05));
+        aim(a.knee,a.ankle,up.clone().negate());
+        rotateWorld(a.ankle,footRotations[side]);
+      }
+    }
+    if (throwing) {
+      const target=left.clone().multiplyScalar(targetSide), lead=side!==actionSide;
+      if (lead) {
+        aim(a.thigh,a.knee,target.clone().multiplyScalar(0.85).addScaledVector(up,-0.72));
+        aim(a.knee,a.ankle,target.clone().multiplyScalar(0.20).addScaledVector(up,-1));
+        const turn=new THREE.Quaternion().setFromAxisAngle(up,targetSide*THREE.MathUtils.degToRad(55));
+        rotateWorld(a.ankle,footRotations[side].clone().premultiply(turn));
+      } else if (follow) {
+        aim(a.thigh,a.knee,target.clone().multiplyScalar(-0.75).addScaledVector(up,0.12));
+        aim(a.knee,a.ankle,target.clone().multiplyScalar(-0.70).addScaledVector(up,0.65));
+      } else {
+        aim(a.thigh,a.knee,target.clone().multiplyScalar(-0.85).addScaledVector(up,-0.70));
+        aim(a.knee,a.ankle,target.clone().multiplyScalar(-0.85).addScaledVector(up,-0.60));
+      }
+    }
     if (preset === 'attention' && a.thigh && a.knee && a.ankle) {
       const down = up.clone().negate();
       aim(a.thigh, a.knee, down);
@@ -178,7 +247,8 @@ export function applyPosePreset(model, preset) {
   }
   model.root.updateMatrixWorld(true);
   if (!usesLegs) return 0;
-  let contact = ankleHeight();
+  let contact = kick ? position(rig[actionSide==='Left'?'Right':'Left'].ankle).y
+    : throwing ? position(rig[actionSide==='Left'?'Right':'Left'].ankle).y : ankleHeight();
   if (preset==='slide' || preset==='kneel-left' || preset==='kneel-right') {
     const knees = preset==='slide' ? ['Left','Right'] : [preset==='kneel-left' ? 'Right' : 'Left'];
     for (const side of knees) contact=Math.min(contact,position(rig[side].knee).y-thighLengths[side]*0.02);

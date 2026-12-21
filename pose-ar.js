@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { USDZExporter } from 'three/addons/exporters/USDZExporter.js';
-import { applyPosePreset, supportsPosePresets, supportsWideStance } from './pose-presets.js?v=football-poses-20261220';
+import { applyPosePreset, supportsPosePresets, supportsWideStance } from './pose-presets.js?v=multi-sports-20261221';
 
 const BONE_DEFS=[['hip','腰'],['supine','胴の付け根'],['chest','胸'],['neck','首'],['head','頭'],['LeftShoulder','左肩'],['LeftUpperArm','左上腕'],['LeftElbow','左ひじ'],['LeftWrist','左手首'],['RightShoulder','右肩'],['RightUpperArm','右上腕'],['RightElbow','右ひじ'],['RightWrist','右手首'],['LeftUpperLeg','左脚'],['LeftKnee','左ひざ'],['LeftAnkle','左足首'],['RightUpperLeg','右脚'],['RightKnee','右ひざ'],['RightAnkle','右足首']];
 const $=s=>document.querySelector(s), viewport=$('#viewport'), status=$('#status'), files=$('#files'), modelSelect=$('#models'), jointSelect=$('#joint');
@@ -119,7 +119,8 @@ $('#save-pose').addEventListener('click',()=>{
 function refreshPoseButtons(){
   const supported=Boolean(active&&supportsPosePresets(active.bones));
   document.querySelectorAll('[data-pose]').forEach(button=>{
-    const needsLegs=['wide','crouch','slide','kneel-left','kneel-right','lunge'].includes(button.dataset.pose);
+    const needsLegs=['wide','crouch','slide','kneel-left','kneel-right','lunge'].includes(button.dataset.pose)
+      ||/^(kick|pitch|follow)-/.test(button.dataset.pose);
     button.disabled=!supported||(needsLegs&&!supportsWideStance(active.bones));
   });
   $('#undo-pose').disabled=!active?.poseUndo;
@@ -150,32 +151,156 @@ $('#undo-pose').addEventListener('click',()=>{
 function applyJointAngles(bone,angles){bone.quaternion.copy(active.rest.get(bone)).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(THREE.MathUtils.degToRad(angles[0]),THREE.MathUtils.degToRad(angles[1]),THREE.MathUtils.degToRad(angles[2]),'XYZ')))}
 function setAngles(){if(!active)return;const bone=chosenJoint();if(!bone)return;const xyz=['#x','#y','#z'].map(s=>Number($(s).value));active.angles.set(bone,xyz);$('#xv').textContent=xyz[0]+'°';$('#yv').textContent=xyz[1]+'°';$('#zv').textContent=xyz[2]+'°';applyJointAngles(bone,xyz);updateMarkers();invalidateAr()}
 function invalidateAr(){if(arUrl){URL.revokeObjectURL(arUrl);arUrl=null}$('#ar-link').removeAttribute('href');$('#ar-link').setAttribute('aria-disabled','true');$('#ar-link').textContent='準備後にここからARを開く'}
-function selectModel(index){
-  if(active)scene.remove(active.root);
-  active=models[index];scene.add(active.root);
-  const box=new THREE.Box3().setFromObject(active.root),size=box.getSize(new THREE.Vector3());
-  if(!active.centered){
-    active.root.position.sub(box.getCenter(new THREE.Vector3()));
-    active.root.position.y+=size.y/2;
-    active.scaleBase=active.root.scale.clone();active.scaleFactor=1;active.centered=true;
+function prepareModel(model){
+  const box=new THREE.Box3().setFromObject(model.root),height=box.getSize(new THREE.Vector3()).y;
+  if(!Number.isFinite(height)||height<1e-8)throw new Error('モデルの大きさを取得できません。');
+  model.root.scale.multiplyScalar(1.7/height);model.root.updateMatrixWorld(true);
+  const normalized=new THREE.Box3().setFromObject(model.root),size=normalized.getSize(new THREE.Vector3());
+  model.root.position.sub(normalized.getCenter(new THREE.Vector3()));
+  model.root.position.y+=size.y/2;
+  model.scaleBase=model.root.scale.clone();model.scaleFactor=1;
+  model.radius=size.length();model.baseWidth=Math.max(size.x,.25);
+  model.stage=new THREE.Group();model.stage.name=model.name+'_position';
+  model.stage.add(model.root);scene.add(model.stage);model.stage.updateMatrixWorld(true);
+}
+function fitVisibleModels(){
+  const bounds=new THREE.Box3();
+  for(const model of models)if(model.stage.visible){
+    model.stage.updateMatrixWorld(true);bounds.expandByObject(model.stage,true);
   }
-  active.radius=size.length();active.root.updateMatrixWorld(true);
-  controls.target.set(0,size.y*.45,0);
-  camera.position.set(0,size.y*.55,Math.max(active.radius*1.35,.5));
-  camera.near=Math.max(active.radius/1000,.001);camera.far=Math.max(active.radius*20,100);camera.updateProjectionMatrix();
+  if(bounds.isEmpty())return;
+  const sphere=bounds.getBoundingSphere(new THREE.Sphere()),radius=Math.max(sphere.radius,.2);
+  const vertical=THREE.MathUtils.degToRad(camera.fov/2);
+  const horizontal=Math.atan(Math.tan(vertical)*camera.aspect);
+  const distance=radius/Math.sin(Math.min(vertical,horizontal))*1.12;
+  const direction=camera.position.clone().sub(controls.target).normalize();
+  if(direction.lengthSq()<.5)direction.set(0,.12,1).normalize();
+  controls.target.copy(sphere.center);camera.position.copy(sphere.center).addScaledVector(direction,distance);
+  camera.near=Math.max(distance/1000,.001);camera.far=Math.max(distance*30,100);
+  camera.updateProjectionMatrix();controls.update();
+}
+function arrangeModels(start=0){
+  const added=models.slice(start);
+  if(!added.length)return;
+  const gap=.35;
+  if(start===0){
+    const total=added.reduce((sum,m)=>sum+m.baseWidth*m.scaleFactor,0)+gap*(added.length-1);
+    let x=-total/2;
+    for(const m of added){const width=m.baseWidth*m.scaleFactor;m.stage.position.set(x+width/2,0,0);x+=width+gap;}
+  }else{
+    let x=Math.max(...models.slice(0,start).map(m=>m.stage.position.x+m.baseWidth*m.scaleFactor/2))+gap;
+    for(const m of added){const width=m.baseWidth*m.scaleFactor;m.stage.position.set(x+width/2,0,0);x+=width+gap;}
+  }
+  for(const m of models)m.stage.updateMatrixWorld(true);
+  syncModelPanel();updateMarkers();invalidateAr();fitVisibleModels();
+}
+function syncModelPanel(){
+  const list=$('#model-visibility');list.replaceChildren();
+  models.forEach((m,i)=>{
+    const label=document.createElement('label'),check=document.createElement('input');
+    label.className='model-check';check.type='checkbox';check.checked=m.stage.visible;
+    check.addEventListener('change',()=>{
+      if(!check.checked&&!models.some(other=>other!==m&&other.stage.visible)){check.checked=true;return;}
+      m.stage.visible=check.checked;
+      if(m===active&&!m.stage.visible){
+        const next=models.findIndex(other=>other.stage.visible);
+        selectModel(next);
+      }else{syncModelPanel();invalidateAr();}
+    });
+    label.append(check,document.createTextNode(`${i+1}. ${m.name}`));list.append(label);
+  });
+  for(const axis of ['x','z']){
+    const input=$('#model-'+axis);input.disabled=!active;
+    if(active)input.value=String(Math.round(active.stage.position[axis]*100)/100);
+  }
+  $('#layout-row').disabled=$('#fit-view').disabled=!models.length;
+}
+function selectModel(index){
+  if(!models[index])return;
+  active=models[index];active.stage.visible=true;modelSelect.value=String(index);
+  active.stage.updateMatrixWorld(true);
   populateJoints();makeMarkers();
   $('#scale').value=String(active.scaleFactor);$('#scale-value').textContent=active.scaleFactor.toFixed(2)+'倍';
-  disableControls(false);refreshPoseButtons();if(jointSelect.options.length)showAngles();invalidateAr();
-  setStatus(`${active.name}を表示中（関節 ${active.bones.size} 個）。一覧からモデルを切り替え、青い点をドラッグして関節を動かせます。`);
+  disableControls(false);refreshPoseButtons();if(jointSelect.options.length)showAngles();
+  syncModelPanel();invalidateAr();
+  setStatus(`${active.name}を操作中。ほかの表示モデルはそのまま残ります。`);
 }
+$('#layout-row').addEventListener('click',()=>arrangeModels());
+$('#fit-view').addEventListener('click',fitVisibleModels);
+for(const axis of ['x','z'])$('#model-'+axis).addEventListener('change',event=>{
+  if(!active)return;
+  const value=event.target.valueAsNumber;
+  if(!Number.isFinite(value)){syncModelPanel();return;}
+  active.stage.position[axis]=value;active.stage.updateMatrixWorld(true);updateMarkers();invalidateAr();
+});
 function showAngles(){const b=chosenJoint();if(!b)return;const angles=active.angles.get(b)||[0,0,0];['#x','#y','#z'].forEach((s,i)=>{$(s).value=angles[i];$(s+'v').textContent=angles[i]+'°'});}
-files.addEventListener('change',async()=>{const picked=[...files.files].filter(f=>f.name.toLowerCase().endsWith('.glb'));if(!picked.length){setStatus('GLBファイルを選択してください。');return}setStatus(`${picked.length}個のGLBを読み込んでいます…`);for(const file of picked){try{const buffer=await file.arrayBuffer();const poseKey=await poseModelKey(buffer,file);const gltf=await loader.parseAsync(buffer,'');const root=gltf.scene;root.name=file.name.replace(/\.glb$/i,'');const bones=new Map();root.traverse(o=>{if(o.isBone&&!bones.has(o.name))bones.set(o.name,o)});if(bones.size===0)throw new Error('ボーンがありません。先にリギング済みGLBを保存してください。');const rest=new Map([...bones.values()].map(b=>[b,b.quaternion.clone()]));const angles=new Map([...bones.values()].map(b=>[b,[0,0,0]]));const bounds=new THREE.Box3().setFromObject(root);const model={name:root.name,root,bones,rest,angles,poseKey,radius:bounds.getSize(new THREE.Vector3()).length()};models.push(model);const op=document.createElement('option');op.value=String(models.length-1);op.textContent=model.name;modelSelect.append(op)}catch(e){console.error(e);setStatus(`${file.name}: 読み込み失敗 — ${e.message}`)}}if(models.length){modelSelect.disabled=false;modelSelect.value=String(models.length-1);selectModel(models.length-1)}});
+files.addEventListener('change',async()=>{
+  const picked=[...files.files].filter(f=>f.name.toLowerCase().endsWith('.glb'));
+  if(!picked.length){setStatus('GLBファイルを選択してください。');return;}
+  const start=models.length,errors=[];
+  files.disabled=true;setStatus(`${picked.length}個のGLBを読み込んでいます…`);
+  try{
+    for(const file of picked){
+      try{
+        const buffer=await file.arrayBuffer(),poseKey=await poseModelKey(buffer,file);
+        const gltf=await loader.parseAsync(buffer,''),root=gltf.scene;
+        root.name=file.name.replace(/\.glb$/i,'');
+        const bones=new Map();root.traverse(o=>{if(o.isBone&&!bones.has(o.name))bones.set(o.name,o);});
+        if(!bones.size)throw new Error('先にリギング済みGLBを保存してください。');
+        const rest=new Map([...bones.values()].map(b=>[b,b.quaternion.clone()]));
+        const angles=new Map([...bones.values()].map(b=>[b,[0,0,0]]));
+        const model={name:root.name,root,bones,rest,angles,poseKey};
+        prepareModel(model);models.push(model);
+        const option=document.createElement('option');option.value=String(models.length-1);
+        option.textContent=`${models.length}. ${model.name}`;modelSelect.append(option);
+      }catch(error){console.error(error);errors.push(`${file.name} — ${error.message}`);}
+    }
+    if(models.length>start){
+      modelSelect.disabled=false;arrangeModels(start);selectModel(start);
+    }
+    if(errors.length)setStatus('読み込みできなかったファイル：'+errors.join(' / '));
+  }finally{files.disabled=false;files.value='';}
+});
 modelSelect.addEventListener('change',()=>selectModel(Number(modelSelect.value)));jointSelect.addEventListener('change',showAngles);['#x','#y','#z'].forEach(s=>$(s).addEventListener('input',setAngles));
 $('#scale').addEventListener('input',()=>{if(!active)return;const v=Number($('#scale').value);setDisplayScale(active,v);$('#scale-value').textContent=v.toFixed(2)+'倍';updateMarkers();invalidateAr()});
 $('#reset-joint').addEventListener('click',()=>{const b=chosenJoint();if(!b)return;active.angles.set(b,[0,0,0]);applyJointAngles(b,[0,0,0]);showAngles();updateMarkers();invalidateAr()});$('#reset-all').addEventListener('click',()=>{for(const [b,q] of active.rest){active.angles.set(b,[0,0,0]);b.quaternion.copy(q)}setGroundOffset(active,0);setDisplayScale(active,1);$('#scale').value='1';$('#scale-value').textContent='1.00倍';showAngles();updateMarkers();invalidateAr()});
 $('#drag-toggle').addEventListener('click',e=>{dragMode=!dragMode;controls.enabled=!dragMode;e.currentTarget.textContent=`関節をつかんで動かす：${dragMode?'ON':'OFF'}`;e.currentTarget.setAttribute('aria-pressed',String(dragMode));dragged=null;$('#direct-help').textContent=dragMode?'青い関節点をドラッグすると、動かした分だけ角度が積み上がります。視点操作は停止中です。':'一覧で関節を選び、角度スライダーで細かく調整できます。';setStatus(dragMode?'ドラッグ操作中：青い関節点をつかんで動かしてください。':'関節操作を選択してください。青い点をドラッグするか、角度スライダーを動かせます。')});
 function hitMarker(event){const rect=renderer.domElement.getBoundingClientRect(),p=new THREE.Vector2((event.clientX-rect.left)/rect.width*2-1,-((event.clientY-rect.top)/rect.height)*2+1),ray=new THREE.Raycaster();ray.setFromCamera(p,camera);return ray.intersectObjects(markerRoot.children)[0]?.object||null}
 renderer.domElement.addEventListener('pointerdown',e=>{if(!dragMode)return;dragged=hitMarker(e);if(dragged){lastPointer=new THREE.Vector2(e.clientX,e.clientY);renderer.domElement.setPointerCapture(e.pointerId);jointSelect.value=dragged.name;showAngles();e.preventDefault()}});renderer.domElement.addEventListener('pointermove',e=>{if(!dragged)return;const dx=e.clientX-lastPointer.x,dy=e.clientY-lastPointer.y,bone=dragged.userData.bone,angles=active.angles.get(bone)||[0,0,0];angles[0]=THREE.MathUtils.clamp(angles[0]-dy*1.2,-180,180);angles[1]=THREE.MathUtils.clamp(angles[1]+dx*1.2,-180,180);active.angles.set(bone,angles);applyJointAngles(bone,angles);lastPointer.set(e.clientX,e.clientY);showAngles();updateMarkers();invalidateAr();e.preventDefault()});renderer.domElement.addEventListener('pointerup',()=>dragged=null);renderer.domElement.addEventListener('pointercancel',()=>dragged=null);
-function bakeScene(){active.root.updateMatrixWorld(true);const copy=new THREE.Group();copy.name=active.name+'_AR';copy.scale.copy(active.root.scale);copy.position.copy(active.root.position);copy.quaternion.copy(active.root.quaternion);const rootInverse=active.root.matrixWorld.clone().invert();active.root.traverse(o=>{if(!o.isMesh||!o.visible)return;const geometry=o.geometry.clone();if(o.isSkinnedMesh){const pos=geometry.getAttribute('position');for(let i=0;i<pos.count;i++){const v=new THREE.Vector3().fromBufferAttribute(pos,i);o.applyBoneTransform(i,v);pos.setXYZ(i,v.x,v.y,v.z)}pos.needsUpdate=true;geometry.computeVertexNormals()}const meshToRoot=rootInverse.clone().multiply(o.matrixWorld);geometry.applyMatrix4(meshToRoot);const mesh=new THREE.Mesh(geometry,o.material);mesh.name=o.name;copy.add(mesh)});copy.updateMatrixWorld(true);return copy}
-$('#make-ar').addEventListener('click',async()=>{if(!active)return;const button=$('#make-ar');button.disabled=true;setStatus('現在の姿勢をAR用データに変換しています…');let snapshot=null;try{snapshot=bakeScene();const arScene=new THREE.Scene();arScene.add(snapshot);const bytes=await new USDZExporter().parseAsync(arScene,{quickLookCompatible:true,includeAnchoringProperties:true});if(arUrl)URL.revokeObjectURL(arUrl);arUrl=URL.createObjectURL(new Blob([bytes],{type:'model/vnd.usdz+zip'}));const link=$('#ar-link');link.href=arUrl;link.setAttribute('aria-disabled','false');link.textContent='このモデルをARで配置';setStatus('ARデータを準備しました。下の「このモデルをARで配置」を押してください。');}catch(e){console.error(e);setStatus('ARデータの作成に失敗しました: '+(e?.message||e))}finally{if(snapshot)snapshot.traverse(o=>o.geometry?.dispose());button.disabled=false}});
+function bakeModel(model){
+  model.stage.updateMatrixWorld(true);
+  const copy=new THREE.Group();copy.name=model.name+'_AR';
+  model.root.matrixWorld.decompose(copy.position,copy.quaternion,copy.scale);
+  const rootInverse=model.root.matrixWorld.clone().invert();
+  model.root.traverseVisible(o=>{
+    if(!o.isMesh)return;
+    const geometry=o.geometry.clone();
+    if(o.isSkinnedMesh){
+      const pos=geometry.getAttribute('position');
+      for(let i=0;i<pos.count;i++){
+        const v=new THREE.Vector3().fromBufferAttribute(pos,i);
+        o.applyBoneTransform(i,v);pos.setXYZ(i,v.x,v.y,v.z);
+      }
+      pos.needsUpdate=true;geometry.computeVertexNormals();
+    }
+    geometry.applyMatrix4(rootInverse.clone().multiply(o.matrixWorld));
+    const mesh=new THREE.Mesh(geometry,o.material);mesh.name=o.name;copy.add(mesh);
+  });
+  return copy;
+}
+$('#make-ar').addEventListener('click',async()=>{
+  if(!active)return;
+  const button=$('#make-ar');button.disabled=true;setStatus('表示中のモデルをAR用データに変換しています…');
+  const snapshot=new THREE.Group();
+  try{
+    for(const model of models)if(model.stage.visible)snapshot.add(bakeModel(model));
+    const arScene=new THREE.Scene();arScene.add(snapshot);
+    const bytes=await new USDZExporter().parseAsync(arScene,{quickLookCompatible:true,includeAnchoringProperties:true});
+    if(arUrl)URL.revokeObjectURL(arUrl);
+    arUrl=URL.createObjectURL(new Blob([bytes],{type:'model/vnd.usdz+zip'}));
+    const link=$('#ar-link');link.href=arUrl;link.setAttribute('aria-disabled','false');
+    link.textContent='表示中のモデルをARで配置';setStatus('ARデータを準備しました。下のリンクからARを開けます。');
+  }catch(e){console.error(e);setStatus('ARデータの作成に失敗しました: '+(e?.message||e));}
+  finally{snapshot.traverse(o=>o.geometry?.dispose());button.disabled=false;}
+});
 function animate(){requestAnimationFrame(animate);controls.update();updateMarkers();renderer.render(scene,camera)}animate();window.addEventListener('beforeunload',()=>{if(arUrl)URL.revokeObjectURL(arUrl)});

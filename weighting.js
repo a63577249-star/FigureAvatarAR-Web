@@ -1193,46 +1193,49 @@ function unifyAdjacentMeshSeamWeights(entries,boneCount,rootSize){
         writeInfluences(index,weight,offset,values);
       }
     }
-    // Smooth the final shoulder/chest transition along connected surfaces.
-    // Limit changes to the same shoulder chain so the opposite arm stays put.
-    const graph=entry.finalSurfaceGraph;
-    if(graph){
-      const chest=indexByName.get('chest');
-      const sockets=['Left','Right'].map(side=>({
-        origin:BONE_DEFS[indexByName.get(`${side}Shoulder`)].position,
-        bones:[chest,indexByName.get(`${side}Shoulder`),indexByName.get(`${side}UpperArm`)]
-      }));
-      const candidates=[];
+    // Use one continuous field across the sleeve and jacket at the axilla.
+    // Independent nearest-bone decisions on either side of the armhole can
+    // otherwise pull the corners of a jacket triangle in different directions.
+    const chest=indexByName.get('chest'),spine=indexByName.get('supine');
+    if(chest!=null)for(const side of ['Left','Right']){
+      const shoulderIndex=indexByName.get(`${side}Shoulder`),upperIndex=indexByName.get(`${side}UpperArm`);
+      const shoulder=BONE_DEFS[shoulderIndex]?.position,upper=BONE_DEFS[upperIndex]?.position;
+      if(!shoulder||!upper)continue;
+      const sign=Math.sign(shoulder.x-center.x),width=Math.abs(shoulder.x-center.x);
+      const axis=upper.clone().sub(shoulder),length=axis.length();
+      if(!sign||width<1e-8||length<1e-8)continue;
+      axis.divideScalar(length);
       for(let vertex=0;vertex<positions.length/3;vertex++){
         if(protectedVertices.get(entry)?.has(vertex))continue;
         const x=positions[vertex*3],y=positions[vertex*3+1],z=positions[vertex*3+2];
-        const distances=sockets.map(({origin})=>Math.hypot(x-origin.x,y-origin.y,z-origin.z));
-        const side=distances[0]<distances[1]?0:1;
-        const strength=0.45*(1-smoothRange(distances[side],height*0.07,height*0.14))
-          *smoothRange(distances[1-side]-distances[side],0,height*0.04);
-        if(strength>0)candidates.push({vertex,side,strength});
-      }
-      for(let iteration=0;iteration<4;iteration++){
-        const previousIndex=index.array.slice(),previousWeight=weight.array.slice();
-        for(const {vertex,side,strength} of candidates){
-          const start=graph.offsets[vertex],end=graph.offsets[vertex+1];
-          if(start===end)continue;
-          const bones=sockets[side].bones,offset=vertex*4,values=readInfluences(index,weight,offset);
-          const mass=bones.reduce((sum,bone)=>sum+(values.get(bone)||0),0);
-          if(mass<=1e-8)continue;
-          const average=new Map(bones.map(bone=>[bone,0]));
-          for(let edge=start;edge<end;edge++){
-            const neighbor=graph.neighbors[edge]*4,edgeWeight=graph.weights[edge];
-            for(let slot=0;slot<4;slot++){
-              const bone=previousIndex[neighbor+slot];
-              if(average.has(bone))average.set(bone,average.get(bone)+previousWeight[neighbor+slot]*edgeWeight);
-            }
-          }
-          const sum=[...average.values()].reduce((a,b)=>a+b,0);
-          if(sum<=1e-8)continue;
-          for(const bone of bones)values.set(bone,(values.get(bone)||0)*(1-strength)+mass*average.get(bone)/sum*strength);
-          writeInfluences(index,weight,offset,values);
-        }
+        const lateral=(x-center.x)*sign,dy=y-shoulder.y,dz=z-shoulder.z;
+        if(lateral<=0)continue;
+        const region=smoothRange(lateral,width*0.53,width*0.78)
+          *smoothRange(dy,-height*0.16,-height*0.075)
+          *(1-smoothRange(dy,height*0.065,height*0.12))
+          *(1-smoothRange(Math.abs(dz),height*0.12,height*0.20));
+        if(region<=0)continue;
+        const along=(x-shoulder.x)*axis.x+dy*axis.y+dz*axis.z;
+        // Fade out before the elbow so existing forearm weights remain intact.
+        const strength=region*(1-smoothRange(along,length*0.70,length*1.25));
+        if(strength<=0)continue;
+        const offset=vertex*4,values=readInfluences(index,weight,offset);
+        const core=(values.get(chest)||0)+(spine!=null?(values.get(spine)||0):0);
+        const shoulderWeight=values.get(shoulderIndex)||0,upperWeight=values.get(upperIndex)||0;
+        const mass=core+shoulderWeight+upperWeight;
+        if(mass<=1e-8)continue;
+        const lateralShare=smoothRange(lateral,width*0.66,width*1.15);
+        const upperShare=smoothRange(along,length*0.25,length*1.05);
+        const armTarget=mass*lateralShare;
+        const nextArm=(shoulderWeight+upperWeight)*(1-strength)+armTarget*strength;
+        const nextCore=mass-nextArm;
+        if(core>1e-8){
+          values.set(chest,(values.get(chest)||0)*nextCore/core);
+          if(spine!=null)values.set(spine,(values.get(spine)||0)*nextCore/core);
+        }else values.set(chest,nextCore);
+        values.set(shoulderIndex,shoulderWeight*(1-strength)+armTarget*(1-upperShare)*strength);
+        values.set(upperIndex,upperWeight*(1-strength)+armTarget*upperShare*strength);
+        writeInfluences(index,weight,offset,values);
       }
     }
     entry.finalSurfaceGraph=null;

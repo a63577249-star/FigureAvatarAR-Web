@@ -1006,18 +1006,17 @@ function unifyAdjacentMeshSeamWeights(entries,boneCount,rootSize){
         if(axisLength<1e-8)continue;
         const relX=x-shoulder.position.x,relY=y-shoulder.position.y,relZ=z-shoulder.position.z;
         const along=(relX*axisX+relY*axisY+relZ*axisZ)/axisLength;
-        if(along>=-axisLength*0.08)continue;
+        const removeStrength=1-smoothRange(along,-axisLength*0.28,axisLength*0.08);
+        if(removeStrength<=0)continue;
         let removed=0,replaceSlot=-1;
         for(let slot=0;slot<4;slot++)if(index.array[offset+slot]===shoulderIndex){
-          removed+=weight.array[offset+slot];weight.array[offset+slot]=0;replaceSlot=slot;
+          const amount=weight.array[offset+slot]*removeStrength;
+          removed+=amount;weight.array[offset+slot]-=amount;replaceSlot=slot;
         }
         if(removed>0){
-          const chestIndex=indexByName.get('chest');let chestSlot=-1;
-          for(let slot=0;slot<4;slot++)if(index.array[offset+slot]===chestIndex){chestSlot=slot;break;}
-          if(chestSlot<0)chestSlot=replaceSlot;
-          if(chestSlot>=0){index.array[offset+chestSlot]=chestIndex;weight.array[offset+chestSlot]+=removed;}
-          let sum=0;for(let slot=0;slot<4;slot++)sum+=weight.array[offset+slot];
-          if(sum>1e-8)for(let slot=0;slot<4;slot++)weight.array[offset+slot]/=sum;
+          const chestIndex=indexByName.get('chest'),values=readInfluences(index,weight,offset);
+          if(chestIndex!=null)values.set(chestIndex,(values.get(chestIndex)||0)+removed);
+          writeInfluences(index,weight,offset,values);
         }
       }
       const leftShoulder=BONE_DEFS[indexByName.get('LeftShoulder')],rightShoulder=BONE_DEFS[indexByName.get('RightShoulder')];
@@ -1027,18 +1026,21 @@ function unifyAdjacentMeshSeamWeights(entries,boneCount,rootSize){
       const shoulder=BONE_DEFS[indexByName.get(`${side}Shoulder`)],upperArm=BONE_DEFS[indexByName.get(`${side}UpperArm`)];
       if(!shoulder?.position||!upperArm?.position)continue;
       const shoulderLateral=Math.abs(shoulder.position.x-center.x);
-      if(Math.abs(x-center.x)<shoulderLateral*0.68)continue;
+      const lateralFade=smoothRange(Math.abs(x-center.x),shoulderLateral*0.68,shoulderLateral*0.95);
+      if(lateralFade<=0)continue;
       const axisX=upperArm.position.x-shoulder.position.x,axisY=upperArm.position.y-shoulder.position.y,axisZ=upperArm.position.z-shoulder.position.z;
       const axisLengthSq=axisX*axisX+axisY*axisY+axisZ*axisZ,axisLength=Math.sqrt(axisLengthSq);
       if(axisLength<1e-8)continue;
       const relX=x-shoulder.position.x,relY=y-shoulder.position.y,relZ=z-shoulder.position.z;
       const along=(relX*axisX+relY*axisY+relZ*axisZ)/axisLength;
-      if(along< -axisLength*0.08||along>axisLength*1.35)continue;
+      const axialFade=smoothRange(along,-axisLength*0.08,axisLength*0.20)
+        *(1-smoothRange(along,axisLength*0.9,axisLength*1.35));
+      if(axialFade<=0)continue;
       const shoulderDistance=Math.hypot(relX-axisX*along/axisLength,relY-axisY*along/axisLength,relZ-axisZ*along/axisLength);
       const radius=Math.max(height*0.10,rootSize*0.08);
       if(shoulderDistance>=radius)continue;
       const falloff=THREE.MathUtils.clamp(1-shoulderDistance/radius,0,1);
-      const blend=0.82*falloff*falloff*(3-2*falloff),shoulderIndex=indexByName.get(shoulder.name),upperArmIndex=indexByName.get(upperArm.name);
+      const blend=0.82*falloff*falloff*(3-2*falloff)*lateralFade*axialFade,shoulderIndex=indexByName.get(shoulder.name),upperArmIndex=indexByName.get(upperArm.name);
       const values=readInfluences(index,weight,offset);
       for(const [bone,value] of values)values.set(bone,value*(1-blend));
       values.set(shoulderIndex,(values.get(shoulderIndex)||0)+blend*0.78);

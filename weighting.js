@@ -1073,11 +1073,16 @@ function unifyAdjacentMeshSeamWeights(entries,boneCount,rootSize){
           *smoothRange(lateral,Math.abs(origin.x-center.x)*0.65,Math.abs(origin.x-center.x)*0.95);
         if(strength<=0)continue;
         const offset=vertex*4,values=readInfluences(index,weight,offset);
-        const chest=values.get(chestIndex)||0;
-        const moved=chest*strength;
-        if(moved<=1e-8)continue;
-        values.set(chestIndex,chest-moved);
-        values.set(shoulderIndex,(values.get(shoulderIndex)||0)+moved);
+        // Use the same spatial blend for adjacent layers of the jacket.
+        // Their original surface diffusion can differ at the lapel seam.
+        const chest=values.get(chestIndex)||0,shoulderWeight=values.get(shoulderIndex)||0;
+        const upperWeight=values.get(upperIndex)||0,mass=chest+shoulderWeight+upperWeight;
+        if(mass<=1e-8)continue;
+        const armShare=smoothRange(along,-height*0.008,height*0.045);
+        const upperShare=smoothRange(along,height*0.045,height*0.10);
+        values.set(chestIndex,chest*(1-strength)+mass*(1-armShare)*strength);
+        values.set(shoulderIndex,shoulderWeight*(1-strength)+mass*armShare*(1-upperShare)*strength);
+        values.set(upperIndex,upperWeight*(1-strength)+mass*armShare*upperShare*strength);
         writeInfluences(index,weight,offset,values);
       }
     }

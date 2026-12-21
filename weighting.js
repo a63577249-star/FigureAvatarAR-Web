@@ -1045,6 +1045,38 @@ function unifyAdjacentMeshSeamWeights(entries,boneCount,rootSize){
       values.set(upperArmIndex,(values.get(upperArmIndex)||0)+blend*0.22);
       writeInfluences(index,weight,offset,values);
     }
+    // Transfer a little chest weight to the shoulder immediately on the
+    // arm side of its pivot. The radial and lateral fades keep the neck,
+    // opposite shoulder and flank outside this correction.
+    const chestIndex=indexByName.get('chest');
+    if(chestIndex!=null)for(const side of ['Left','Right']){
+      const shoulderIndex=indexByName.get(`${side}Shoulder`),upperIndex=indexByName.get(`${side}UpperArm`);
+      const shoulder=BONE_DEFS[shoulderIndex],upper=BONE_DEFS[upperIndex];
+      if(!shoulder?.position||!upper?.position)continue;
+      const origin=shoulder.position,axis=upper.position.clone().sub(origin).normalize();
+      if(axis.lengthSq()<1e-8)continue;
+      const lateralSign=Math.sign(origin.x-center.x);
+      for(let vertex=0;vertex<positions.length/3;vertex++){
+        if(protectedVertices.get(entry)?.has(vertex))continue;
+        const dx=positions[vertex*3]-origin.x,dy=positions[vertex*3+1]-origin.y,dz=positions[vertex*3+2]-origin.z;
+        const along=dx*axis.x+dy*axis.y+dz*axis.z;
+        if(along< -height*0.055||along>height*0.15)continue;
+        const radial=Math.hypot(dx-axis.x*along,dy-axis.y*along,dz-axis.z*along);
+        const lateral=(positions[vertex*3]-center.x)*lateralSign;
+        const strength=smoothRange(along,-height*0.008,height*0.045)
+          *(1-smoothRange(along,height*0.09,height*0.15))
+          *(1-smoothRange(radial,height*0.045,height*0.09))
+          *smoothRange(lateral,Math.abs(origin.x-center.x)*0.65,Math.abs(origin.x-center.x)*0.95);
+        if(strength<=0)continue;
+        const offset=vertex*4,values=readInfluences(index,weight,offset);
+        const chest=values.get(chestIndex)||0;
+        const moved=chest*strength;
+        if(moved<=1e-8)continue;
+        values.set(chestIndex,chest-moved);
+        values.set(shoulderIndex,(values.get(shoulderIndex)||0)+moved);
+        writeInfluences(index,weight,offset,values);
+      }
+    }
     // Jacket tails belong to the torso component even when they lie against
     // a thigh. Apply after all distance-based corrections and seam averaging.
     const garment=entry.torsoGarmentVertices,hipIndex=indexByName.get('hip');

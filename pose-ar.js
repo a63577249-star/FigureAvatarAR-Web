@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { USDZExporter } from 'three/addons/exporters/USDZExporter.js';
-import { applyPosePreset, supportsPosePresets, supportsWideStance } from './pose-presets.js?v=formation-reference-20261223';
+import { applyPosePreset, supportsPosePresets, supportsWideStance } from './pose-presets.js?v=jeice-guldo-20261224';
 
 const BONE_DEFS=[['hip','腰'],['supine','胴の付け根'],['chest','胸'],['neck','首'],['head','頭'],['LeftShoulder','左肩'],['LeftUpperArm','左上腕'],['LeftElbow','左ひじ'],['LeftWrist','左手首'],['RightShoulder','右肩'],['RightUpperArm','右上腕'],['RightElbow','右ひじ'],['RightWrist','右手首'],['LeftUpperLeg','左脚'],['LeftKnee','左ひざ'],['LeftAnkle','左足首'],['RightUpperLeg','右脚'],['RightKnee','右ひざ'],['RightAnkle','右足首']];
 const $=s=>document.querySelector(s), viewport=$('#viewport'), status=$('#status'), files=$('#files'), modelSelect=$('#models'), jointSelect=$('#joint');

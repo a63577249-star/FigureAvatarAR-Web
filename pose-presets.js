@@ -102,6 +102,28 @@ export function applyPosePreset(model, preset) {
     model.root.updateMatrixWorld(true);
     aim(a.knee,a.ankle,ankleTarget.sub(position(a.knee)));
   };
+  // Place the wrist near a face or across the chest while keeping the elbow
+  // on the outside of the body.
+  const solveArm = (a, target, pole) => {
+    model.root.updateMatrixWorld(true);
+    const driver=a.editorRig ? a.shoulder : a.upper;
+    const shoulder=position(driver), elbow=position(a.elbow), wrist=position(a.wrist);
+    const upper=shoulder.distanceTo(elbow), lower=elbow.distanceTo(wrist);
+    const axis=target.clone().sub(shoulder), distance=axis.length();
+    if(upper<1e-8 || lower<1e-8 || distance<1e-8)return;
+    axis.normalize();
+    const reach=THREE.MathUtils.clamp(distance,Math.abs(upper-lower)+1e-6,upper+lower-1e-6);
+    const along=(upper*upper-lower*lower+reach*reach)/(2*reach);
+    const bend=pole.clone().addScaledVector(axis,-pole.dot(axis)).normalize();
+    const elbowTarget=shoulder.clone().addScaledVector(axis,along)
+      .addScaledVector(bend,Math.sqrt(Math.max(0,upper*upper-along*along)));
+    const wristTarget=shoulder.clone().addScaledVector(axis,reach);
+    aim(driver,a.elbow,elbowTarget.clone().sub(shoulder));
+    model.root.updateMatrixWorld(true);
+    if(driver!==a.upper)aim(a.upper,a.elbow,elbowTarget.clone().sub(position(a.upper)));
+    model.root.updateMatrixWorld(true);
+    aim(a.elbow,a.wrist,wristTarget.sub(position(a.elbow)));
+  };
   if (['crouch','slide'].includes(preset)) {
     const torso = rig.spine || rig.head.parent;
     if (torso?.isBone) {
@@ -126,6 +148,16 @@ export function applyPosePreset(model, preset) {
     if (turn) {
       const q=new THREE.Quaternion().setFromAxisAngle(up,THREE.MathUtils.degToRad(turn));
       rotateWorld(rig.hip,rig.hip.getWorldQuaternion(new THREE.Quaternion()).premultiply(q));
+      model.root.updateMatrixWorld(true);
+    }
+    if(preset==='jeice' && rig.spine){
+      const tilt=new THREE.Quaternion().setFromAxisAngle(forward,THREE.MathUtils.degToRad(30));
+      rotateWorld(rig.spine,rig.spine.getWorldQuaternion(new THREE.Quaternion()).premultiply(tilt));
+      model.root.updateMatrixWorld(true);
+    }
+    if(preset==='guldo'){
+      const nod=new THREE.Quaternion().setFromAxisAngle(left,THREE.MathUtils.degToRad(10));
+      rotateWorld(rig.head,rig.head.getWorldQuaternion(new THREE.Quaternion()).premultiply(nod));
       model.root.updateMatrixWorld(true);
     }
     if (rig.spine && (preset==='ginyu' || preset==='burter')) {
@@ -156,11 +188,25 @@ export function applyPosePreset(model, preset) {
     else throw new Error('ポーズが見つかりません。');
     // The editor's shoulder is the arm socket. Other rigs often use a
     // separate clavicle, so rotate the upper-arm joint on those models.
-    const driver = a.editorRig ? a.shoulder : a.upper;
-    aim(driver, a.elbow, direction);
-    if (driver !== a.upper) aim(a.upper, a.elbow, direction);
-    const forearm=squad ? directionFrom(squadArms[preset][side][1]) : direction;
-    aim(a.elbow, a.wrist, forearm);
+    if(preset==='jeice' && side==='Right'){
+      const width=position(rig.Left.upper).distanceTo(position(rig.Right.upper));
+      const target=position(rig.head).addScaledVector(left,-width*.55)
+        .addScaledVector(up,-width*.18).addScaledVector(forward,width*.55);
+      solveArm(a,target,directionFrom([-1,-.65,.15]));
+    }else if(preset==='guldo'){
+      const width=position(rig.Left.upper).distanceTo(position(rig.Right.upper));
+      const target=side==='Right'
+        ? position(rig.head).addScaledVector(up,-width*.25).addScaledVector(forward,width*.55)
+        : position(rig.hip).addScaledVector(up,width*.72)
+          .addScaledVector(forward,width*.65).addScaledVector(left,-width*.32);
+      solveArm(a,target,directionFrom([sign,-.7,.25]));
+    }else{
+      const driver = a.editorRig ? a.shoulder : a.upper;
+      aim(driver, a.elbow, direction);
+      if (driver !== a.upper) aim(a.upper, a.elbow, direction);
+      const forearm=squad ? directionFrom(squadArms[preset][side][1]) : direction;
+      aim(a.elbow, a.wrist, forearm);
+    }
     if (preset==='ginyu') {
       // Right foot planted in front, left knee down and shin behind.
       if (side==='Right') {
@@ -182,6 +228,14 @@ export function applyPosePreset(model, preset) {
         aim(a.knee,a.ankle,directionFrom([0,-1,.05]));
         rotateWorld(a.ankle,footRotations[side]);
       }
+    } else if(preset==='guldo'){
+      model.root.updateMatrixWorld(true);
+      const length=thighLengths[side]+position(a.knee).distanceTo(position(a.ankle));
+      const target=position(a.thigh).addScaledVector(up,-length*.55)
+        .addScaledVector(left,sign*length*.43).addScaledVector(forward,-length*.06);
+      solveLeg(a,target,forward.clone().addScaledVector(left,sign*.85));
+      const toeOut=new THREE.Quaternion().setFromAxisAngle(up,sign*THREE.MathUtils.degToRad(25));
+      rotateWorld(a.ankle,footRotations[side].clone().premultiply(toeOut));
     } else if (squad) {
       model.root.updateMatrixWorld(true);
       const length=thighLengths[side]+position(a.knee).distanceTo(position(a.ankle));

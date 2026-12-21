@@ -1063,8 +1063,8 @@ function unifyAdjacentMeshSeamWeights(entries,boneCount,rootSize){
         if(protectedVertices.get(entry)?.has(vertex))continue;
         const dx=positions[vertex*3]-origin.x,dy=positions[vertex*3+1]-origin.y,dz=positions[vertex*3+2]-origin.z;
         // The socket plane separates the torso from the arm on each side.
-        const lateral=dx*lateralSign;
-        const torsoFade=(1-smoothRange(lateral,-height*0.025,height*0.015))
+        const socketLateral=dx*lateralSign;
+        const torsoFade=(1-smoothRange(socketLateral,-height*0.025,height*0.015))
           *(1-smoothRange(Math.hypot(dx,dy,dz),height*0.07,height*0.12));
         if(torsoFade>0){
           const offset=vertex*4,values=readInfluences(index,weight,offset);

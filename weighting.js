@@ -1040,8 +1040,8 @@ function unifyAdjacentMeshSeamWeights(entries,boneCount,rootSize){
       const radius=Math.max(height*0.10,rootSize*0.08);
       if(shoulderDistance>=radius)continue;
       const falloff=THREE.MathUtils.clamp(1-shoulderDistance/radius,0,1);
-      const belowSocket=1-smoothRange(y,shoulder.position.y-height*0.015,shoulder.position.y+height*0.018);
-      const blend=0.82*falloff*falloff*(3-2*falloff)*lateralFade*axialFade*belowSocket,shoulderIndex=indexByName.get(shoulder.name),upperArmIndex=indexByName.get(upperArm.name);
+      const outsideSocket=smoothRange((x-shoulder.position.x)*Math.sign(shoulder.position.x-center.x),-height*0.015,height*0.025);
+      const blend=0.82*falloff*falloff*(3-2*falloff)*lateralFade*axialFade*outsideSocket,shoulderIndex=indexByName.get(shoulder.name),upperArmIndex=indexByName.get(upperArm.name);
       const values=readInfluences(index,weight,offset);
       for(const [bone,value] of values)values.set(bone,value*(1-blend));
       values.set(shoulderIndex,(values.get(shoulderIndex)||0)+blend*0.78);
@@ -1062,12 +1062,25 @@ function unifyAdjacentMeshSeamWeights(entries,boneCount,rootSize){
       for(let vertex=0;vertex<positions.length/3;vertex++){
         if(protectedVertices.get(entry)?.has(vertex))continue;
         const dx=positions[vertex*3]-origin.x,dy=positions[vertex*3+1]-origin.y,dz=positions[vertex*3+2]-origin.z;
+        // The socket plane separates the torso from the arm on each side.
+        const lateral=dx*lateralSign;
+        const torsoFade=(1-smoothRange(lateral,-height*0.025,height*0.015))
+          *(1-smoothRange(Math.hypot(dx,dy,dz),height*0.07,height*0.12));
+        if(torsoFade>0){
+          const offset=vertex*4,values=readInfluences(index,weight,offset);
+          let moved=0;
+          for(const bone of [shoulderIndex,upperIndex]){
+            const value=values.get(bone)||0,amount=value*torsoFade;
+            values.set(bone,value-amount);moved+=amount;
+          }
+          if(moved>0){values.set(chestIndex,(values.get(chestIndex)||0)+moved);writeInfluences(index,weight,offset,values);}
+        }
         const along=dx*axis.x+dy*axis.y+dz*axis.z;
         if(along< -height*0.055||along>height*0.15)continue;
         const radial=Math.hypot(dx-axis.x*along,dy-axis.y*along,dz-axis.z*along);
         const lateral=(positions[vertex*3]-center.x)*lateralSign;
-        const belowSocket=1-smoothRange(positions[vertex*3+1],origin.y-height*0.015,origin.y+height*0.018);
-        const strength=belowSocket*smoothRange(along,-height*0.008,height*0.045)
+        const outsideSocket=smoothRange((positions[vertex*3]-origin.x)*lateralSign,-height*0.015,height*0.025);
+        const strength=outsideSocket*smoothRange(along,-height*0.008,height*0.045)
           *(1-smoothRange(along,height*0.09,height*0.15))
           *(1-smoothRange(radial,height*0.045,height*0.09))
           *smoothRange(lateral,Math.abs(origin.x-center.x)*0.65,Math.abs(origin.x-center.x)*0.95);

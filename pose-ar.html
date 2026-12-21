@@ -10,6 +10,7 @@
     .header-links{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.header-links a{display:inline-block;padding:7px 10px;border:1px solid #ffffff35;border-radius:8px;text-decoration:none;font-size:13px}#direct-help{margin:6px 0 8px;color:#b8c5d6;font-size:12px;line-height:1.5}
     .pose-grid{display:grid;grid-template-columns:1fr 1fr;gap:5px 8px}.pose-grid button{margin:0}.secondary{background:#222d3d;border-color:#536278}
     .model-check{display:flex;align-items:center;gap:8px;overflow-wrap:anywhere;font-size:13px}.model-check input{width:18px;min-height:18px;flex:none}
+    .position-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.position-row input{min-width:0;padding:8px 5px}
   </style>
   <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"}}</script>
 </head>
@@ -20,8 +21,9 @@
       <section class="group"><h2>1. リギング済みモデルを読み込む</h2><input id="files" type="file" accept=".glb,model/gltf-binary" multiple><p class="hint">複数のGLBを選ぶと同時に表示します。ファイルはブラウザー内で処理し、送信しません。</p><label for="models">操作するモデル</label><select id="models" disabled></select>
         <div id="model-visibility"></div>
         <div class="row"><button id="layout-row" class="secondary" disabled>横に並べる</button><button id="fit-view" class="secondary" disabled>全体を表示</button></div>
-        <div class="row"><label>左右の位置<input id="model-x" type="number" step="0.1" value="0" disabled></label><label>前後の位置<input id="model-z" type="number" step="0.1" value="0" disabled></label></div>
-        <p class="hint">選択したモデルの位置・姿勢・大きさを個別に調整できます。読み込み時に身長を揃えて配置します。</p>
+        <div class="position-row"><label>左右 X<input id="model-x" type="number" step="0.1" value="0" disabled></label><label>高さ Y<input id="model-y" type="number" step="0.1" value="0" disabled></label><label>前後 Z<input id="model-z" type="number" step="0.1" value="0" disabled></label></div>
+        <button id="move-model" class="secondary" disabled aria-pressed="false">モデルをドラッグ移動：OFF</button>
+        <p class="hint">移動をONにしてモデルをドラッグすると床に沿って移動します。高さはYで調整できます。読み込み時は身長を揃えて配置します。</p>
       </section>
       <section class="group"><h2>2. ポーズを選ぶ</h2><div class="pose-grid">
         <button data-pose="attention" disabled>気を付け</button><button data-pose="a" disabled>Aポーズ</button>
@@ -30,9 +32,11 @@
         <button data-pose="crouch" disabled>低く構えて両腕を広げる</button><button data-pose="slide" disabled>両ひざ滑り込み</button>
         <button data-pose="kneel-left" disabled>左足を前に片ひざ立ち</button><button data-pose="kneel-right" disabled>右足を前に片ひざ立ち</button>
         <button data-pose="lunge" disabled>サイドランジ</button>
-        <button data-pose="kick-left" disabled>左足キック</button><button data-pose="kick-right" disabled>右足キック</button>
-        <button data-pose="pitch-left" disabled>野球・左投げ踏み込み</button><button data-pose="pitch-right" disabled>野球・右投げ踏み込み</button>
-        <button data-pose="follow-left" disabled>野球・左投げ投球後</button><button data-pose="follow-right" disabled>野球・右投げ投球後</button>
+        <button data-pose="ginyu" disabled>ギニュー</button><button data-pose="jeice" disabled>ジース</button>
+        <button data-pose="burter" disabled>バータ</button><button data-pose="recoome" disabled>リクーム</button>
+        <button data-pose="guldo" disabled>グルド</button>
+        <button id="ginyu-team" class="secondary" disabled>5体で特戦隊を配置</button>
+        <button id="undo-team" class="secondary" disabled>隊形を戻す</button>
         <button id="undo-pose" class="secondary" disabled>直前の姿勢に戻す</button>
       </div><p class="hint" id="pose-help">対応する人型モデルを読み込むと使えます。適用後も関節を個別に調整できます。</p>
         <label for="pose-name">今の姿勢をボタンに保存</label>
@@ -47,6 +51,6 @@
     </aside>
     <section id="viewport" aria-label="3Dモデル表示"><div id="help">GLBを読み込むと3D表示されます。ドラッグで視点を回転、ピンチで拡大縮小。</div></section>
   </main>
-  <script type="module" src="./pose-ar.js?v=multi-model-20261221"></script>
+  <script type="module" src="./pose-ar.js?v=formation-20261222"></script>
 </body>
 </html>

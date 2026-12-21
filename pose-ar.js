@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { USDZExporter } from 'three/addons/exporters/USDZExporter.js';
-import { applyPosePreset, supportsPosePresets, supportsWideStance } from './pose-presets.js?v=multi-sports-20261221';
+import { applyPosePreset, supportsPosePresets, supportsWideStance } from './pose-presets.js?v=formation-20261222';
 
 const BONE_DEFS=[['hip','腰'],['supine','胴の付け根'],['chest','胸'],['neck','首'],['head','頭'],['LeftShoulder','左肩'],['LeftUpperArm','左上腕'],['LeftElbow','左ひじ'],['LeftWrist','左手首'],['RightShoulder','右肩'],['RightUpperArm','右上腕'],['RightElbow','右ひじ'],['RightWrist','右手首'],['LeftUpperLeg','左脚'],['LeftKnee','左ひざ'],['LeftAnkle','左足首'],['RightUpperLeg','右脚'],['RightKnee','右ひざ'],['RightAnkle','右足首']];
 const $=s=>document.querySelector(s), viewport=$('#viewport'), status=$('#status'), files=$('#files'), modelSelect=$('#models'), jointSelect=$('#joint');
@@ -12,6 +12,7 @@ const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setPixelRatio(
 scene.add(new THREE.HemisphereLight(0xddeaff,0x323846,2.2));const key=new THREE.DirectionalLight(0xffffff,2.2);key.position.set(3,5,4);scene.add(key);const grid=new THREE.GridHelper(10,20,0x61728a,0x344052);grid.position.y=-.002;scene.add(grid);
 const controls=new OrbitControls(camera,renderer.domElement);controls.enableDamping=true;controls.target.set(0,1,0);
 const markerRoot=new THREE.Group();scene.add(markerRoot);let boneLines=null;const loader=new GLTFLoader();const models=[];let active=null,dragMode=false,dragged=null,lastPointer=null,arUrl=null;
+let moveMode=false,modelDrag=null,teamUndo=null;
 function setStatus(s){status.textContent=s}function sizeRenderer(){const r=viewport.getBoundingClientRect();renderer.setSize(r.width,r.height,false);camera.aspect=r.width/Math.max(r.height,1);camera.updateProjectionMatrix()}new ResizeObserver(sizeRenderer).observe(viewport);sizeRenderer();
 function disableControls(value){['#joint','#x','#y','#z','#scale','#drag-toggle','#reset-joint','#reset-all','#make-ar'].forEach(s=>$(s).disabled=value)}
 function clearMarkers(){while(markerRoot.children.length){const o=markerRoot.children[0];markerRoot.remove(o);o.geometry?.dispose();if(!Array.isArray(o.material))o.material?.dispose();}if(boneLines){scene.remove(boneLines);boneLines.geometry.dispose();boneLines.material.dispose();boneLines=null;}}
@@ -119,11 +120,13 @@ $('#save-pose').addEventListener('click',()=>{
 function refreshPoseButtons(){
   const supported=Boolean(active&&supportsPosePresets(active.bones));
   document.querySelectorAll('[data-pose]').forEach(button=>{
-    const needsLegs=['wide','crouch','slide','kneel-left','kneel-right','lunge'].includes(button.dataset.pose)
-      ||/^(kick|pitch|follow)-/.test(button.dataset.pose);
+    const needsLegs=['wide','crouch','slide','kneel-left','kneel-right','lunge',
+      'ginyu','jeice','burter','recoome','guldo'].includes(button.dataset.pose);
     button.disabled=!supported||(needsLegs&&!supportsWideStance(active.bones));
   });
   $('#undo-pose').disabled=!active?.poseUndo;
+  $('#ginyu-team').disabled=models.filter(m=>m.stage.visible&&supportsWideStance(m.bones)).length<5;
+  $('#undo-team').disabled=!teamUndo;
   refreshSavedPoses();
   $('#pose-help').textContent=!active?'対応する人型モデルを読み込むと使えます。適用後も関節を個別に調整できます。'
     :supported?'気を付けでは両腕を体の横へ下ろし、脚をまっすぐにします。適用後も個別に調整できます。'
@@ -205,15 +208,16 @@ function syncModelPanel(){
       if(m===active&&!m.stage.visible){
         const next=models.findIndex(other=>other.stage.visible);
         selectModel(next);
-      }else{syncModelPanel();invalidateAr();}
+      }else{syncModelPanel();refreshPoseButtons();invalidateAr();}
     });
     label.append(check,document.createTextNode(`${i+1}. ${m.name}`));list.append(label);
   });
-  for(const axis of ['x','z']){
+  for(const axis of ['x','y','z']){
     const input=$('#model-'+axis);input.disabled=!active;
     if(active)input.value=String(Math.round(active.stage.position[axis]*100)/100);
   }
   $('#layout-row').disabled=$('#fit-view').disabled=!models.length;
+  $('#move-model').disabled=!active;
 }
 function selectModel(index){
   if(!models[index])return;
@@ -227,7 +231,7 @@ function selectModel(index){
 }
 $('#layout-row').addEventListener('click',()=>arrangeModels());
 $('#fit-view').addEventListener('click',fitVisibleModels);
-for(const axis of ['x','z'])$('#model-'+axis).addEventListener('change',event=>{
+for(const axis of ['x','y','z'])$('#model-'+axis).addEventListener('change',event=>{
   if(!active)return;
   const value=event.target.valueAsNumber;
   if(!Number.isFinite(value)){syncModelPanel();return;}
@@ -304,3 +308,88 @@ $('#make-ar').addEventListener('click',async()=>{
   finally{snapshot.traverse(o=>o.geometry?.dispose());button.disabled=false;}
 });
 function animate(){requestAnimationFrame(animate);controls.update();updateMarkers();renderer.render(scene,camera)}animate();window.addEventListener('beforeunload',()=>{if(arUrl)URL.revokeObjectURL(arUrl)});
+
+function setMoveMode(enabled){
+  moveMode=enabled;modelDrag=null;dragged=null;
+  controls.enabled=!moveMode&&!dragMode;
+  $('#move-model').textContent=`モデルをドラッグ移動：${moveMode?'ON':'OFF'}`;
+  $('#move-model').setAttribute('aria-pressed',String(moveMode));
+  renderer.domElement.style.cursor=moveMode?'move':'';
+}
+$('#move-model').addEventListener('click',()=>{
+  if(dragMode)$('#drag-toggle').click();
+  setMoveMode(!moveMode);
+  setStatus(moveMode?'モデルをドラッグして床に沿って移動できます。':'モデルの移動を終了しました。');
+});
+$('#drag-toggle').addEventListener('click',()=>{if(moveMode)setMoveMode(false);});
+function pointerRay(event){
+  const r=renderer.domElement.getBoundingClientRect();
+  const point=new THREE.Vector2((event.clientX-r.left)/r.width*2-1,-(event.clientY-r.top)/r.height*2+1);
+  const ray=new THREE.Raycaster();ray.setFromCamera(point,camera);return ray;
+}
+renderer.domElement.addEventListener('pointerdown',event=>{
+  if(!moveMode||event.button!==0)return;
+  const ray=pointerRay(event);
+  const visible=models.filter(m=>m.stage.visible);
+  for(const m of visible)m.stage.updateMatrixWorld(true);
+  const hits=ray.intersectObjects(visible.map(m=>m.stage),true);
+  if(!hits.length)return;
+  let object=hits[0].object;
+  while(object&&!visible.some(m=>m.stage===object))object=object.parent;
+  const model=visible.find(m=>m.stage===object);
+  if(!model)return;
+  selectModel(models.indexOf(model));
+  const plane=new THREE.Plane(new THREE.Vector3(0,1,0),-model.stage.position.y);
+  const point=ray.ray.intersectPlane(plane,new THREE.Vector3());
+  if(!point)return;
+  modelDrag={model,plane,point,origin:model.stage.position.clone(),pointer:event.pointerId};
+  renderer.domElement.setPointerCapture(event.pointerId);event.preventDefault();
+});
+renderer.domElement.addEventListener('pointermove',event=>{
+  if(!modelDrag||event.pointerId!==modelDrag.pointer)return;
+  const point=pointerRay(event).ray.intersectPlane(modelDrag.plane,new THREE.Vector3());
+  if(!point)return;
+  const {model,origin}=modelDrag;
+  model.stage.position.copy(origin).add(point.sub(modelDrag.point));
+  model.stage.updateMatrixWorld(true);
+  for(const axis of ['x','y','z'])$('#model-'+axis).value=String(Math.round(model.stage.position[axis]*100)/100);
+  updateMarkers();invalidateAr();event.preventDefault();
+});
+for(const event of ['pointerup','pointercancel','lostpointercapture']){
+  renderer.domElement.addEventListener(event,()=>{modelDrag=null;});
+}
+
+$('#ginyu-team').addEventListener('click',()=>{
+  const team=models.filter(m=>m.stage.visible&&supportsWideStance(m.bones)).slice(0,5);
+  if(team.length<5)return;
+  const roles=['ginyu','jeice','burter','recoome','guldo'];
+  // Captain in the center, with the four members around him.
+  const slots=[[0,.15],[.95,.55],[1,-.35],[-1,-.35],[-.95,.55]];
+  const before=team.map(model=>({model,position:model.stage.position.clone(),pose:capturePose(model)}));
+  const spacing=Math.max(1.05,...team.map(m=>m.baseWidth*m.scaleFactor))+.18;
+  try{
+    team.forEach((model,i)=>{
+      setGroundOffset(model,0);
+      setGroundOffset(model,applyPosePreset(model,roles[i]));
+      model.stage.position.set(slots[i][0]*spacing,0,slots[i][1]);
+      model.stage.updateMatrixWorld(true);
+    });
+    teamUndo=before;selectModel(models.indexOf(team[0]));fitVisibleModels();
+    setStatus('5体に特戦隊のポーズと隊形を適用しました。各モデルを個別に調整できます。');
+  }catch(error){
+    for(const entry of before){
+      entry.model.stage.position.copy(entry.position);restorePose(entry.model,entry.pose);
+      entry.model.stage.updateMatrixWorld(true);
+    }
+    updateMarkers();setStatus('隊形を適用できませんでした：'+error.message);
+  }
+  refreshPoseButtons();invalidateAr();
+});
+$('#undo-team').addEventListener('click',()=>{
+  if(!teamUndo)return;
+  for(const {model,position,pose} of teamUndo){
+    model.stage.position.copy(position);restorePose(model,pose);model.stage.updateMatrixWorld(true);
+  }
+  teamUndo=null;syncModelPanel();updateMarkers();refreshPoseButtons();invalidateAr();
+  setStatus('特戦隊の配置と姿勢を元に戻しました。');
+});

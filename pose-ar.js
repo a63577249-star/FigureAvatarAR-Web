@@ -273,41 +273,107 @@ $('#reset-joint').addEventListener('click',()=>{const b=chosenJoint();if(!b)retu
 $('#drag-toggle').addEventListener('click',e=>{dragMode=!dragMode;controls.enabled=!dragMode;e.currentTarget.textContent=`関節をつかんで動かす：${dragMode?'ON':'OFF'}`;e.currentTarget.setAttribute('aria-pressed',String(dragMode));dragged=null;$('#direct-help').textContent=dragMode?'青い関節点をドラッグすると、動かした分だけ角度が積み上がります。視点操作は停止中です。':'一覧で関節を選び、角度スライダーで細かく調整できます。';setStatus(dragMode?'ドラッグ操作中：青い関節点をつかんで動かしてください。':'関節操作を選択してください。青い点をドラッグするか、角度スライダーを動かせます。')});
 function hitMarker(event){const rect=renderer.domElement.getBoundingClientRect(),p=new THREE.Vector2((event.clientX-rect.left)/rect.width*2-1,-((event.clientY-rect.top)/rect.height)*2+1),ray=new THREE.Raycaster();ray.setFromCamera(p,camera);return ray.intersectObjects(markerRoot.children)[0]?.object||null}
 renderer.domElement.addEventListener('pointerdown',e=>{if(!dragMode)return;dragged=hitMarker(e);if(dragged){lastPointer=new THREE.Vector2(e.clientX,e.clientY);renderer.domElement.setPointerCapture(e.pointerId);jointSelect.value=dragged.name;showAngles();e.preventDefault()}});renderer.domElement.addEventListener('pointermove',e=>{if(!dragged)return;const dx=e.clientX-lastPointer.x,dy=e.clientY-lastPointer.y,bone=dragged.userData.bone,angles=active.angles.get(bone)||[0,0,0];angles[0]=THREE.MathUtils.clamp(angles[0]-dy*1.2,-180,180);angles[1]=THREE.MathUtils.clamp(angles[1]+dx*1.2,-180,180);active.angles.set(bone,angles);applyJointAngles(bone,angles);lastPointer.set(e.clientX,e.clientY);showAngles();updateMarkers();invalidateAr();e.preventDefault()});renderer.domElement.addEventListener('pointerup',()=>dragged=null);renderer.domElement.addEventListener('pointercancel',()=>dragged=null);
-function bakeModel(model){
+// Quick Look can lose black lettering when its color is carried by a
+// transparent PNG. Export uniform black decals as black + a separate mask.
+function prepareArMaterials(){
+  const materials=new Map(),masks=new Map(),owned=[];
+  function blackMask(texture){
+    if(masks.has(texture))return masks.get(texture);
+    masks.set(texture,null);
+    const image=texture.image;
+    if(!image?.width||!image?.height)return null;
+    try{
+      const scale=Math.min(1,1024/Math.max(image.width,image.height));
+      const canvas=document.createElement('canvas');
+      canvas.width=Math.max(1,Math.round(image.width*scale));
+      canvas.height=Math.max(1,Math.round(image.height*scale));
+      const ctx=canvas.getContext('2d',{willReadFrequently:true});
+      ctx.drawImage(image,0,0,canvas.width,canvas.height);
+      const pixels=ctx.getImageData(0,0,canvas.width,canvas.height),data=pixels.data;
+      let transparent=0,ink=0,colored=0;
+      for(let i=0;i<data.length;i+=4){
+        const alpha=data[i+3];
+        if(alpha<32)transparent++;
+        if(alpha>=128){
+          ink++;
+          if(Math.max(data[i],data[i+1],data[i+2])>16)colored++;
+        }
+      }
+      if(!ink||!transparent||colored/ink>.01)return null;
+      for(let i=0;i<data.length;i+=4){
+        const value=data[i+3]>=128?255:0;
+        data[i]=data[i+1]=data[i+2]=value;data[i+3]=255;
+      }
+      ctx.putImageData(pixels,0,0);
+      const mask=new THREE.CanvasTexture(canvas);
+      mask.colorSpace=THREE.NoColorSpace;mask.flipY=texture.flipY;
+      mask.channel=texture.channel;mask.wrapS=texture.wrapS;mask.wrapT=texture.wrapT;
+      mask.offset.copy(texture.offset);mask.repeat.copy(texture.repeat);
+      mask.center.copy(texture.center);mask.rotation=texture.rotation;
+      mask.updateMatrix();owned.push(mask);masks.set(texture,mask);return mask;
+    }catch{return null;}
+  }
+  function prepare(material){
+    if(!material||Array.isArray(material))return Array.isArray(material)?material.map(prepare):material;
+    if(materials.has(material))return materials.get(material);
+    const mask=material.map&&!material.alphaMap&&material.opacity>=.99?blackMask(material.map):null;
+    if(!mask){materials.set(material,material);return material;}
+    const decal=material.clone();
+    decal.map=null;decal.color.set(0x000000);decal.alphaMap=mask;
+    decal.transparent=false;decal.alphaTest=.5;decal.opacity=1;
+    if(decal.emissive){decal.emissive.set(0x000000);decal.emissiveMap=null;}
+    owned.push(decal);materials.set(material,decal);return decal;
+  }
+  return {prepare,dispose:()=>owned.forEach(item=>item.dispose())};
+}
+function bakeModel(model,arMaterials){
   model.stage.updateMatrixWorld(true);
   const copy=new THREE.Group();copy.name=model.name+'_AR';
-  model.root.matrixWorld.decompose(copy.position,copy.quaternion,copy.scale);
-  const rootInverse=model.root.matrixWorld.clone().invert();
   model.root.traverseVisible(o=>{
     if(!o.isMesh)return;
     const geometry=o.geometry.clone();
-    if(o.isSkinnedMesh){
+    if(o.isSkinnedMesh||o.morphTargetInfluences?.length){
       const pos=geometry.getAttribute('position');
       for(let i=0;i<pos.count;i++){
-        const v=new THREE.Vector3().fromBufferAttribute(pos,i);
-        o.applyBoneTransform(i,v);pos.setXYZ(i,v.x,v.y,v.z);
+        const v=o.getVertexPosition(i,new THREE.Vector3());
+        pos.setXYZ(i,v.x,v.y,v.z);
       }
       pos.needsUpdate=true;geometry.computeVertexNormals();
+      geometry.morphAttributes={};geometry.morphTargetsRelative=false;
     }
-    geometry.applyMatrix4(rootInverse.clone().multiply(o.matrixWorld));
-    const mesh=new THREE.Mesh(geometry,o.material);mesh.name=o.name;copy.add(mesh);
+    // USDZExporter reads local matrices. Bake the complete world transform
+    // into each mesh so every model retains its stage position in Quick Look.
+    geometry.applyMatrix4(o.matrixWorld);
+    if(o.matrixWorld.determinant()<0){
+      if(!geometry.index){
+        geometry.setIndex(Array.from({length:geometry.getAttribute('position').count},(_,i)=>i));
+      }
+      const index=geometry.index;
+      for(let i=0;i+2<index.count;i+=3){
+        const b=index.getX(i+1);index.setX(i+1,index.getX(i+2));index.setX(i+2,b);
+      }
+      index.needsUpdate=true;
+    }
+    const mesh=new THREE.Mesh(geometry,arMaterials.prepare(o.material));mesh.name=o.name;copy.add(mesh);
   });
+  copy.updateMatrixWorld(true);
   return copy;
 }
 $('#make-ar').addEventListener('click',async()=>{
   if(!active)return;
   const button=$('#make-ar');button.disabled=true;setStatus('表示中のモデルをAR用データに変換しています…');
   const snapshot=new THREE.Group();
+  const arMaterials=prepareArMaterials();
   try{
-    for(const model of models)if(model.stage.visible)snapshot.add(bakeModel(model));
-    const arScene=new THREE.Scene();arScene.add(snapshot);
+    for(const model of models)if(model.stage.visible)snapshot.add(bakeModel(model,arMaterials));
+    const arScene=new THREE.Scene();arScene.add(snapshot);arScene.updateMatrixWorld(true);
     const bytes=await new USDZExporter().parseAsync(arScene,{quickLookCompatible:true,includeAnchoringProperties:true});
     if(arUrl)URL.revokeObjectURL(arUrl);
     arUrl=URL.createObjectURL(new Blob([bytes],{type:'model/vnd.usdz+zip'}));
     const link=$('#ar-link');link.href=arUrl;link.setAttribute('aria-disabled','false');
     link.textContent='表示中のモデルをARで配置';setStatus('ARデータを準備しました。下のリンクからARを開けます。');
   }catch(e){console.error(e);setStatus('ARデータの作成に失敗しました: '+(e?.message||e));}
-  finally{snapshot.traverse(o=>o.geometry?.dispose());button.disabled=false;}
+  finally{snapshot.traverse(o=>o.geometry?.dispose());arMaterials.dispose();button.disabled=false;}
 });
 function animate(){requestAnimationFrame(animate);controls.update();updateMarkers();renderer.render(scene,camera)}animate();window.addEventListener('beforeunload',()=>{if(arUrl)URL.revokeObjectURL(arUrl)});
 

@@ -98,8 +98,8 @@ export function applyPosePreset(model, preset) {
       aim(a.knee, a.ankle, down);
     }
     if (preset === 'wide') {
-      const thigh = up.clone().negate().addScaledVector(left,sign*0.52).addScaledVector(forward,0.06);
-      const shin = up.clone().negate().addScaledVector(left,sign*0.25).addScaledVector(forward,-0.10);
+      const thigh = up.clone().negate().addScaledVector(left,sign*0.52).addScaledVector(forward,0.22);
+      const shin = up.clone().negate().addScaledVector(left,sign*0.25).addScaledVector(forward,-0.20);
       aim(a.thigh,a.knee,thigh);
       aim(a.knee,a.ankle,shin);
       const toeOut = new THREE.Quaternion().setFromAxisAngle(up,sign*0.14);

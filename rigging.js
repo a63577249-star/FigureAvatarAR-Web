@@ -5,7 +5,7 @@ import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
 import { MTLLoader } from 'three/addons/loaders/MTLLoader.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
-import { createAiSkeletonTools } from './ai-skeleton.js?v=posed-joints-20261224';
+import { createAiSkeletonTools } from './ai-skeleton.js?v=mesh-leg-fit-20261224';
 import { createWeightingTools } from './weighting.js?v=pmx-reference-20261218';
 
 const BONE_DEFS = [

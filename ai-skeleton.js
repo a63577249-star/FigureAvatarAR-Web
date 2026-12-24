@@ -565,6 +565,66 @@ function fitAiPredictionToBasic19(candidates,visibleBounds=null){
       matched++;
     }
   }
+  // UniRig can recognize the pose but may return nearly centered leg joints
+  // for wide stances. Refit each leg's lateral/depth coordinates from actual
+  // visible mesh slices, keeping the AI's vertical joint heights when valid.
+  // This avoids pulling both legs into a straight, narrow template while still
+  // allowing a lifted or bent leg to retain its predicted height.
+  const visibleEntries=[...new Set(visibleSurfaces.map(surface=>surface.entry))]
+    .filter(entry=>entry.rootPositions);
+  const sampleStrideFor=entry=>Math.max(3,Math.ceil((entry.rootPositions.length/3)/120000)*3);
+  const coreXs=[];
+  for(const entry of visibleEntries){
+    const positions=entry.rootPositions,step=sampleStrideFor(entry);
+    for(let vertex=0;vertex<positions.length/3;vertex+=step){
+      const offset=vertex*3,px=positions[offset],py=positions[offset+1];
+      if(py<y(.42)||py>y(.58)||Math.abs(px-center.x)>width*0.20)continue;
+      coreXs.push(px);
+    }
+  }
+  const median=values=>{
+    if(!values.length)return null;
+    values.sort((a,b)=>a-b);
+    return values[Math.floor(values.length*0.5)];
+  };
+  const torsoCenterX=median(coreXs)??center.x;
+  const lateralMargin=Math.max(width*0.02,height*0.01);
+  const sampleLegSlice=(side,targetY)=>{
+    const halfBand=Math.max(height*0.022,0.005),xs=[],zs=[];
+    for(const entry of visibleEntries){
+      const positions=entry.rootPositions,step=sampleStrideFor(entry);
+      for(let vertex=0;vertex<positions.length/3;vertex+=step){
+        const offset=vertex*3,px=positions[offset],py=positions[offset+1];
+        if(Math.abs(py-targetY)>halfBand||(px-torsoCenterX)*side<lateralMargin)continue;
+        xs.push(px);zs.push(positions[offset+2]);
+      }
+    }
+    if(xs.length<12)return null;
+    return {x:median(xs),z:median(zs)};
+  };
+  const boneByName=new Map(bones.map(bone=>[bone.name,bone]));
+  for(const [side,prefix] of [[1,'Left'],[-1,'Right']]){
+    const landmarks=[
+      {name:`${prefix}UpperLeg`,fallback:0.50,min:0.43,max:0.56},
+      {name:`${prefix}Knee`,fallback:0.30,min:0.22,max:0.38},
+      {name:`${prefix}Ankle`,fallback:0.10,min:0.035,max:0.17}
+    ];
+    for(const landmark of landmarks){
+      const bone=boneByName.get(landmark.name);if(!bone)continue;
+      const fallbackY=y(landmark.fallback);
+      const lowerY=y(landmark.min),upperY=y(landmark.max);
+      const hasCandidate=assignments[bones.indexOf(bone)]>=0;
+      bone.position.y=hasCandidate
+        ?THREE.MathUtils.clamp(bone.position.y,lowerY,upperY)
+        :fallbackY;
+      const slice=sampleLegSlice(side,bone.position.y);
+      if(slice){bone.position.x=slice.x;bone.position.z=slice.z;}
+      else if(!hasCandidate){
+        const target=targetByName.get(landmark.name);
+        bone.position.x=target.x;bone.position.z=target.z;
+      }
+    }
+  }
   return {bones,matched};
 }
   return {predictAiSkeleton,buildAiBoneDefs,fitAiPredictionToBasic19,setLocalModelFiles};

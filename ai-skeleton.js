@@ -604,7 +604,9 @@ function fitAiPredictionToBasic19(candidates,visibleBounds=null){
   };
   const sampleCoreSlice=targetY=>{
     const halfBand=Math.max(height*0.022,0.005),xs=[],zs=[];
-    const halfWidth=Math.max(width*0.22,height*0.08);
+    // Keep sleeves and shoulder caps out of the centerline estimate. A narrow
+    // torso window also makes the head/neck track a leaning or turned body.
+    const halfWidth=Math.max(width*0.14,height*0.055);
     for(const entry of visibleEntries){
       const positions=entry.rootPositions,step=sampleStrideFor(entry);
       for(let vertex=0;vertex<positions.length/3;vertex+=step){
@@ -655,6 +657,17 @@ function fitAiPredictionToBasic19(candidates,visibleBounds=null){
         const target=targetByName.get(landmark.name);
         bone.position.x=target.x;bone.position.z=target.z;
       }
+    }
+  }
+  // Place the upper-arm guide on the actual shoulder-to-elbow segment. A
+  // shoulder-to-wrist interpolation cuts across the air when an elbow is bent
+  // and makes the generated chain miss the visible arm.
+  for(const prefix of ['Left','Right']){
+    const shoulder=boneByName.get(`${prefix}Shoulder`);
+    const upperArm=boneByName.get(`${prefix}UpperArm`);
+    const elbow=boneByName.get(`${prefix}Elbow`);
+    if(shoulder&&upperArm&&elbow){
+      upperArm.position.copy(shoulder.position).lerp(elbow.position,0.5);
     }
   }
   return {bones,matched};

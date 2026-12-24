@@ -549,7 +549,11 @@ function fitAiPredictionToBasic19(candidates,visibleBounds=null){
     assignments[pair.target]=pair.candidate;usedCandidates.add(pair.candidate);
   }
   let matched=0;
-  const maxCorrection=Math.min(longest*0.035,height*0.015);
+  // The template is only a fallback for ambiguous predictions. The previous
+  // cap limited AI corrections to 1.5% of body height and then applied only
+  // 35% of that, effectively forcing posed models back into the straight
+  // template stance (especially at the hips, knees, ankles and wrists).
+  const maxCorrection=Math.min(longest*0.20,height*0.18);
   for(let index=0;index<bones.length;index++){
     const target=targetByName.get(bones[index].name);
     bones[index].position=target.clone();
@@ -557,25 +561,8 @@ function fitAiPredictionToBasic19(candidates,visibleBounds=null){
     if(candidate>=0){
       const correction=candidates[candidate].position.clone().sub(target);
       if(correction.length()>maxCorrection)correction.setLength(maxCorrection);
-      bones[index].position.addScaledVector(correction,0.35);
+      bones[index].position.addScaledVector(correction,0.85);
       matched++;
-    }
-  }
-  // Reapply the leg landmarks after candidate matching: small AI offsets must
-  // not tilt the hip-to-thigh roots or lower the knees again.
-  const boneByName=new Map(bones.map(bone=>[bone.name,bone]));
-  const hip=boneByName.get('hip');
-  if(hip){
-    for(const [side,prefix] of [[1,'Left'],[-1,'Right']]){
-      const upperLeg=boneByName.get(`${prefix}UpperLeg`),knee=boneByName.get(`${prefix}Knee`),ankle=boneByName.get(`${prefix}Ankle`);
-      if(upperLeg){
-        const lateral=Math.max(Math.abs(upperLeg.position.x-center.x),legSpacing);
-        upperLeg.position.set(center.x+side*lateral,hip.position.y,hip.position.z);
-      }
-      if(knee){
-        knee.position.y=Math.max(knee.position.y,y(.28));
-        if(upperLeg&&ankle){knee.position.x=(upperLeg.position.x+ankle.position.x)*0.5;knee.position.z=(upperLeg.position.z+ankle.position.z)*0.5;}
-      }
     }
   }
   return {bones,matched};

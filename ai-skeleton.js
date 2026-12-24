@@ -549,11 +549,7 @@ function fitAiPredictionToBasic19(candidates,visibleBounds=null){
     assignments[pair.target]=pair.candidate;usedCandidates.add(pair.candidate);
   }
   let matched=0;
-  // The template is only a fallback for ambiguous predictions. The previous
-  // cap limited AI corrections to 1.5% of body height and then applied only
-  // 35% of that, effectively forcing posed models back into the straight
-  // template stance (especially at the hips, knees, ankles and wrists).
-  const maxCorrection=Math.min(longest*0.20,height*0.18);
+  const maxCorrection=Math.min(longest*0.035,height*0.015);
   for(let index=0;index<bones.length;index++){
     const target=targetByName.get(bones[index].name);
     bones[index].position=target.clone();
@@ -561,115 +557,25 @@ function fitAiPredictionToBasic19(candidates,visibleBounds=null){
     if(candidate>=0){
       const correction=candidates[candidate].position.clone().sub(target);
       if(correction.length()>maxCorrection)correction.setLength(maxCorrection);
-      bones[index].position.addScaledVector(correction,0.85);
+      bones[index].position.addScaledVector(correction,0.35);
       matched++;
     }
   }
-  // UniRig can recognize the pose but may return nearly centered leg joints
-  // for wide stances. Refit each leg's lateral/depth coordinates from actual
-  // visible mesh slices, keeping the AI's vertical joint heights when valid.
-  // This avoids pulling both legs into a straight, narrow template while still
-  // allowing a lifted or bent leg to retain its predicted height.
-  const visibleEntries=[...new Set(visibleSurfaces.map(surface=>surface.entry))]
-    .filter(entry=>entry.rootPositions);
-  const sampleStrideFor=entry=>Math.max(3,Math.ceil((entry.rootPositions.length/3)/120000)*3);
-  const coreXs=[];
-  for(const entry of visibleEntries){
-    const positions=entry.rootPositions,step=sampleStrideFor(entry);
-    for(let vertex=0;vertex<positions.length/3;vertex+=step){
-      const offset=vertex*3,px=positions[offset],py=positions[offset+1];
-      if(py<y(.42)||py>y(.58)||Math.abs(px-center.x)>width*0.20)continue;
-      coreXs.push(px);
-    }
-  }
-  const median=values=>{
-    if(!values.length)return null;
-    values.sort((a,b)=>a-b);
-    return values[Math.floor(values.length*0.5)];
-  };
-  const torsoCenterX=median(coreXs)??center.x;
-  const lateralMargin=Math.max(width*0.02,height*0.01);
-  const sampleLegSlice=(side,targetY)=>{
-    const halfBand=Math.max(height*0.022,0.005),xs=[],zs=[];
-    for(const entry of visibleEntries){
-      const positions=entry.rootPositions,step=sampleStrideFor(entry);
-      for(let vertex=0;vertex<positions.length/3;vertex+=step){
-        const offset=vertex*3,px=positions[offset],py=positions[offset+1];
-        if(Math.abs(py-targetY)>halfBand||(px-torsoCenterX)*side<lateralMargin)continue;
-        xs.push(px);zs.push(positions[offset+2]);
-      }
-    }
-    if(xs.length<12)return null;
-    return {x:median(xs),z:median(zs)};
-  };
-  const sampleCoreSlice=targetY=>{
-    const halfBand=Math.max(height*0.022,0.005),xs=[],zs=[];
-    const relativeY=(targetY-box.min.y)/height;
-    // At head/neck height the center can shift away from the waist on a posed
-    // model. Search the full upper-body span there; lower torso slices stay
-    // narrower so extended arms do not pull the spine center sideways.
-    const halfWidth=Math.max(width*(relativeY>=0.84?0.44:0.24),height*0.055);
-    for(const entry of visibleEntries){
-      const positions=entry.rootPositions,step=sampleStrideFor(entry);
-      for(let vertex=0;vertex<positions.length/3;vertex+=step){
-        const offset=vertex*3,px=positions[offset],py=positions[offset+1];
-        if(Math.abs(py-targetY)>halfBand||Math.abs(px-torsoCenterX)>halfWidth)continue;
-        xs.push(px);zs.push(positions[offset+2]);
-      }
-    }
-    if(xs.length<12)return null;
-    return {x:median(xs),z:median(zs)};
-  };
+  // Reapply the leg landmarks after candidate matching: small AI offsets must
+  // not tilt the hip-to-thigh roots or lower the knees again.
   const boneByName=new Map(bones.map(bone=>[bone.name,bone]));
-  // The full model bounds may be dominated by a wide stance or accessories.
-  // Follow the torso/head cross-sections instead of forcing the spine onto the
-  // model-wide centerline, which can sit beside a leaning or turned figure.
-  for(const landmark of [
-    {name:'hip',fallback:0.54,min:0.45,max:0.60},
-    {name:'supine',fallback:0.66,min:0.58,max:0.73},
-    {name:'chest',fallback:0.80,min:0.72,max:0.87},
-    {name:'neck',fallback:0.90,min:0.87,max:0.94},
-    {name:'head',fallback:0.92,min:0.89,max:0.94}
-  ]){
-    const bone=boneByName.get(landmark.name);if(!bone)continue;
-    const targetIndex=bones.indexOf(bone),hasCandidate=assignments[targetIndex]>=0;
-    bone.position.y=hasCandidate
-      ?THREE.MathUtils.clamp(bone.position.y,y(landmark.min),y(landmark.max))
-      :y(landmark.fallback);
-    const slice=sampleCoreSlice(bone.position.y);
-    if(slice){bone.position.x=slice.x;bone.position.z=slice.z;}
-  }
-  for(const [side,prefix] of [[1,'Left'],[-1,'Right']]){
-    const landmarks=[
-      {name:`${prefix}UpperLeg`,fallback:0.50,min:0.43,max:0.56},
-      {name:`${prefix}Knee`,fallback:0.30,min:0.22,max:0.38},
-      {name:`${prefix}Ankle`,fallback:0.10,min:0.035,max:0.17}
-    ];
-    for(const landmark of landmarks){
-      const bone=boneByName.get(landmark.name);if(!bone)continue;
-      const fallbackY=y(landmark.fallback);
-      const lowerY=y(landmark.min),upperY=y(landmark.max);
-      const hasCandidate=assignments[bones.indexOf(bone)]>=0;
-      bone.position.y=hasCandidate
-        ?THREE.MathUtils.clamp(bone.position.y,lowerY,upperY)
-        :fallbackY;
-      const slice=sampleLegSlice(side,bone.position.y);
-      if(slice){bone.position.x=slice.x;bone.position.z=slice.z;}
-      else if(!hasCandidate){
-        const target=targetByName.get(landmark.name);
-        bone.position.x=target.x;bone.position.z=target.z;
+  const hip=boneByName.get('hip');
+  if(hip){
+    for(const [side,prefix] of [[1,'Left'],[-1,'Right']]){
+      const upperLeg=boneByName.get(`${prefix}UpperLeg`),knee=boneByName.get(`${prefix}Knee`),ankle=boneByName.get(`${prefix}Ankle`);
+      if(upperLeg){
+        const lateral=Math.max(Math.abs(upperLeg.position.x-center.x),legSpacing);
+        upperLeg.position.set(center.x+side*lateral,hip.position.y,hip.position.z);
       }
-    }
-  }
-  // Place the upper-arm guide on the actual shoulder-to-elbow segment. A
-  // shoulder-to-wrist interpolation cuts across the air when an elbow is bent
-  // and makes the generated chain miss the visible arm.
-  for(const prefix of ['Left','Right']){
-    const shoulder=boneByName.get(`${prefix}Shoulder`);
-    const upperArm=boneByName.get(`${prefix}UpperArm`);
-    const elbow=boneByName.get(`${prefix}Elbow`);
-    if(shoulder&&upperArm&&elbow){
-      upperArm.position.copy(shoulder.position).lerp(elbow.position,0.5);
+      if(knee){
+        knee.position.y=Math.max(knee.position.y,y(.28));
+        if(upperLeg&&ankle){knee.position.x=(upperLeg.position.x+ankle.position.x)*0.5;knee.position.z=(upperLeg.position.z+ankle.position.z)*0.5;}
+      }
     }
   }
   return {bones,matched};

@@ -581,7 +581,7 @@ function fitAiPredictionToBasic19(candidates,visibleBounds=null,strategy='standi
     }
   }
   pairs.sort((a,b)=>a.distance-b.distance);
-  const maxMatchDistanceSq=(longest*0.22)**2;
+  const maxMatchDistanceSq=(longest*(usePoseAware?0.42:0.22))**2;
   for(const pair of pairs){
     if(pair.distance>maxMatchDistanceSq)break;
     if(assignments[pair.target]>=0||usedCandidates.has(pair.candidate))continue;
@@ -589,7 +589,7 @@ function fitAiPredictionToBasic19(candidates,visibleBounds=null,strategy='standi
   }
   let matched=0;
   const maxCorrection=usePoseAware
-    ?Math.min(longest*0.20,height*0.18)
+    ?longest*1.8
     :Math.min(longest*0.035,height*0.015);
   for(let index=0;index<bones.length;index++){
     const target=targetByName.get(bones[index].name);
@@ -598,7 +598,7 @@ function fitAiPredictionToBasic19(candidates,visibleBounds=null,strategy='standi
     if(candidate>=0){
       const correction=candidates[candidate].position.clone().sub(target);
       if(correction.length()>maxCorrection)correction.setLength(maxCorrection);
-      bones[index].position.addScaledVector(correction,usePoseAware?0.85:0.35);
+      bones[index].position.addScaledVector(correction,usePoseAware?1:0.35);
       matched++;
     }
   }

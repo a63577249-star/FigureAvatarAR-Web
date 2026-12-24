@@ -581,8 +581,24 @@ function fitAiPredictionToBasic19(candidates,visibleBounds=null,strategy='standi
   const assignments=new Array(bones.length).fill(-1),usedCandidates=new Set(),pairs=[];
   for(let target=0;target<bones.length;target++){
     const targetPoint=targetByName.get(bones[target].name);
+    const name=bones[target].name;
     for(let candidate=0;candidate<candidates.length;candidate++){
-      pairs.push({target,candidate,distance:targetPoint.distanceToSquared(candidates[candidate].position)});
+      const position=candidates[candidate].position;
+      if(usePoseAware){
+        const ratio=(position.y-box.min.y)/height;
+        const armSide=name.startsWith('Left')?1:-1;
+        if(/(Shoulder|UpperArm|Elbow|Wrist)$/.test(name)){
+          // Reject lower-body points even when they happen to be closer to a
+          // standing-pose arm target. Keep the side filter permissive enough
+          // for a bent forearm to cross slightly toward the torso.
+          if(ratio<0.48||ratio>0.99||(position.x-center.x)*armSide < -width*0.08)continue;
+        }else if(/(UpperLeg|Knee|Ankle)$/.test(name)){
+          if(ratio<0.025||ratio>0.68||(position.x-center.x)*armSide < -width*0.08)continue;
+        }else if(['hip','supine','chest','neck','head'].includes(name)){
+          if(Math.abs(position.x-center.x)>width*0.35)continue;
+        }
+      }
+      pairs.push({target,candidate,distance:targetPoint.distanceToSquared(position)});
     }
   }
   pairs.sort((a,b)=>a.distance-b.distance);

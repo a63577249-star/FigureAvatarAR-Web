@@ -604,9 +604,11 @@ function fitAiPredictionToBasic19(candidates,visibleBounds=null){
   };
   const sampleCoreSlice=targetY=>{
     const halfBand=Math.max(height*0.022,0.005),xs=[],zs=[];
-    // Keep sleeves and shoulder caps out of the centerline estimate. A narrow
-    // torso window also makes the head/neck track a leaning or turned body.
-    const halfWidth=Math.max(width*0.14,height*0.055);
+    const relativeY=(targetY-box.min.y)/height;
+    // At head/neck height the center can shift away from the waist on a posed
+    // model. Search the full upper-body span there; lower torso slices stay
+    // narrower so extended arms do not pull the spine center sideways.
+    const halfWidth=Math.max(width*(relativeY>=0.84?0.44:0.24),height*0.055);
     for(const entry of visibleEntries){
       const positions=entry.rootPositions,step=sampleStrideFor(entry);
       for(let vertex=0;vertex<positions.length/3;vertex+=step){
@@ -626,8 +628,8 @@ function fitAiPredictionToBasic19(candidates,visibleBounds=null){
     {name:'hip',fallback:0.54,min:0.45,max:0.60},
     {name:'supine',fallback:0.66,min:0.58,max:0.73},
     {name:'chest',fallback:0.80,min:0.72,max:0.87},
-    {name:'neck',fallback:0.90,min:0.84,max:0.95},
-    {name:'head',fallback:0.92,min:0.87,max:0.96}
+    {name:'neck',fallback:0.90,min:0.87,max:0.94},
+    {name:'head',fallback:0.92,min:0.89,max:0.94}
   ]){
     const bone=boneByName.get(landmark.name);if(!bone)continue;
     const targetIndex=bones.indexOf(bone),hasCandidate=assignments[targetIndex]>=0;

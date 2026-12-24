@@ -531,7 +531,7 @@ function fitAiPredictionToBasic19(candidates,visibleBounds=null,strategy='standi
   const legSpacing=Math.min(width*0.09,height*0.04);
   const visibleSurfaces=collectVisibleSurfaceRanges().surfaces;
   const estimateArmEndpoint=side=>{
-    let farthest=height*0.12,endpointY=y(0.72);
+    let farthest=height*0.12,endpointY=y(0.72),endpointZ=center.z;
     for(const surface of visibleSurfaces){
       const entry=surface.entry,positions=entry.rootPositions;if(!positions)continue;
       const index=entry.geometry.index?.array;
@@ -540,12 +540,17 @@ function fitAiPredictionToBasic19(candidates,visibleBounds=null,strategy='standi
         const vertex=index?index[i]:i,offset=vertex*3,px=positions[offset],py=positions[offset+1],pz=positions[offset+2];
         if(px<box.min.x||px>box.max.x||py<box.min.y||py>box.max.y||pz<box.min.z||pz>box.max.z)continue;
         const ratio=(py-box.min.y)/height,lateral=(px-center.x)*side;
-        if(ratio<0.50||ratio>0.86||lateral<=farthest)continue;
-        farthest=lateral;endpointY=py;
+        const minRatio=usePoseAware?0.36:0.50,maxRatio=usePoseAware?0.95:0.86;
+        if(ratio<minRatio||ratio>maxRatio||lateral<=farthest)continue;
+        farthest=lateral;endpointY=py;endpointZ=pz;
       }
     }
     const reach=Math.min(farthest,armReachLimit);
-    return {x:center.x+side*reach*0.94,y:y(0.82)+(endpointY-y(0.82))*0.90};
+    return {
+      x:center.x+side*reach*(usePoseAware?0.90:0.94),
+      y:y(0.82)+(endpointY-y(0.82))*0.90,
+      z:center.z+(endpointZ-center.z)*(usePoseAware?0.70:0)
+    };
   };
   const targetByName=new Map([
     // The body landmarks must be measured from the visible model bounds.
@@ -561,7 +566,7 @@ function fitAiPredictionToBasic19(candidates,visibleBounds=null,strategy='standi
     const shoulderOffset=Math.min(width*0.19,height*0.115);
     const shoulder=new THREE.Vector3(center.x+side*shoulderOffset,y(.87),center.z);
     const endpoint=estimateArmEndpoint(side);
-    const wrist=new THREE.Vector3(endpoint.x,endpoint.y,center.z);
+    const wrist=new THREE.Vector3(endpoint.x,endpoint.y,endpoint.z);
     targetByName.set(`${prefix}Shoulder`,shoulder);
     // Place the intermediate joints near the shoulder-side arrow tips in the
     // rigging reference, keeping the elbow out of the forearm.
@@ -620,70 +625,19 @@ function fitAiPredictionToBasic19(candidates,visibleBounds=null,strategy='standi
     }
   }
   if(usePoseAware){
-    const visibleEntries=[...new Set(visibleSurfaces.map(surface=>surface.entry))]
-      .filter(entry=>entry.rootPositions);
-    const sampleStrideFor=entry=>Math.max(3,Math.ceil((entry.rootPositions.length/3)/120000)*3);
-    const coreXs=[];
-    for(const entry of visibleEntries){
-      const positions=entry.rootPositions,step=sampleStrideFor(entry);
-      for(let vertex=0;vertex<positions.length/3;vertex+=step){
-        const offset=vertex*3,px=positions[offset],py=positions[offset+1];
-        if(py<y(.42)||py>y(.58)||Math.abs(px-center.x)>width*0.20)continue;
-        coreXs.push(px);
-      }
-    }
-    const median=values=>{
-      if(!values.length)return null;
-      values.sort((a,b)=>a-b);
-      return values[Math.floor(values.length*0.5)];
-    };
-    const torsoCenterX=median(coreXs)??center.x;
-    const lateralMargin=Math.max(width*0.02,height*0.01);
-    const sampleSlice=(targetY,side=null)=>{
-      const halfBand=Math.max(height*0.022,0.005),xs=[],zs=[];
-      const relativeY=(targetY-box.min.y)/height;
-      const halfWidth=Math.max(width*(relativeY>=0.84?0.44:0.24),height*0.055);
-      for(const entry of visibleEntries){
-        const positions=entry.rootPositions,step=sampleStrideFor(entry);
-        for(let vertex=0;vertex<positions.length/3;vertex+=step){
-          const offset=vertex*3,px=positions[offset],py=positions[offset+1];
-          if(Math.abs(py-targetY)>halfBand)continue;
-          if(side===null&&Math.abs(px-torsoCenterX)>halfWidth)continue;
-          if(side!==null&&(px-torsoCenterX)*side<lateralMargin)continue;
-          xs.push(px);zs.push(positions[offset+2]);
-        }
-      }
-      if(xs.length<12)return null;
-      return {x:median(xs),z:median(zs)};
-    };
-    for(const landmark of [
-      {name:'hip',fallback:0.54,min:0.45,max:0.60},
-      {name:'supine',fallback:0.66,min:0.58,max:0.73},
-      {name:'chest',fallback:0.80,min:0.72,max:0.87},
-      {name:'neck',fallback:0.90,min:0.84,max:0.95},
-      {name:'head',fallback:0.92,min:0.87,max:0.96}
-    ]){
-      const bone=boneByName.get(landmark.name);if(!bone)continue;
-      bone.position.y=assignments[bones.indexOf(bone)]>=0
-        ?THREE.MathUtils.clamp(bone.position.y,y(landmark.min),y(landmark.max))
-        :y(landmark.fallback);
-      const slice=sampleSlice(bone.position.y);
-      if(slice){bone.position.x=slice.x;bone.position.z=slice.z;}
-    }
-    for(const [side,prefix] of [[1,'Left'],[-1,'Right']]){
-      for(const landmark of [
-        {name:`${prefix}UpperLeg`,fallback:0.50,min:0.43,max:0.56},
-        {name:`${prefix}Knee`,fallback:0.30,min:0.22,max:0.38},
-        {name:`${prefix}Ankle`,fallback:0.10,min:0.035,max:0.17}
-      ]){
-        const bone=boneByName.get(landmark.name);if(!bone)continue;
-        bone.position.y=assignments[bones.indexOf(bone)]>=0
-          ?THREE.MathUtils.clamp(bone.position.y,y(landmark.min),y(landmark.max))
-          :y(landmark.fallback);
-        const slice=sampleSlice(bone.position.y,side);
-        if(slice){bone.position.x=slice.x;bone.position.z=slice.z;}
-      }
+    // A posed figure may not be upright in model space. Keep its AI joint
+    // coordinates instead of projecting the spine and legs onto horizontal
+    // mesh slices, which only works for standing characters.
+    for(const prefix of ['Left','Right']){
       const shoulder=boneByName.get(`${prefix}Shoulder`),upperArm=boneByName.get(`${prefix}UpperArm`),elbow=boneByName.get(`${prefix}Elbow`);
+      const wrist=boneByName.get(`${prefix}Wrist`),wristTarget=targetByName.get(`${prefix}Wrist`);
+      const wristIndex=wrist?bones.indexOf(wrist):-1,assignedWrist=wristIndex>=0?assignments[wristIndex]:-1;
+      const wristMiss=assignedWrist<0||candidates[assignedWrist].position.distanceToSquared(wristTarget)>(height*0.14)**2;
+      if(wrist&&wristTarget&&wristMiss&&Math.abs(wristTarget.x-center.x)>Math.max(width*0.16,height*0.08)){
+        // AI candidates can stop at the elbow when a hand is raised, foreshortened,
+        // or far from the standing-pose target. Use the visible hand-side extent.
+        wrist.position.copy(wristTarget);
+      }
       if(shoulder&&upperArm&&elbow)upperArm.position.copy(shoulder.position).lerp(elbow.position,0.5);
     }
   }

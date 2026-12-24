@@ -602,7 +602,39 @@ function fitAiPredictionToBasic19(candidates,visibleBounds=null){
     if(xs.length<12)return null;
     return {x:median(xs),z:median(zs)};
   };
+  const sampleCoreSlice=targetY=>{
+    const halfBand=Math.max(height*0.022,0.005),xs=[],zs=[];
+    const halfWidth=Math.max(width*0.22,height*0.08);
+    for(const entry of visibleEntries){
+      const positions=entry.rootPositions,step=sampleStrideFor(entry);
+      for(let vertex=0;vertex<positions.length/3;vertex+=step){
+        const offset=vertex*3,px=positions[offset],py=positions[offset+1];
+        if(Math.abs(py-targetY)>halfBand||Math.abs(px-torsoCenterX)>halfWidth)continue;
+        xs.push(px);zs.push(positions[offset+2]);
+      }
+    }
+    if(xs.length<12)return null;
+    return {x:median(xs),z:median(zs)};
+  };
   const boneByName=new Map(bones.map(bone=>[bone.name,bone]));
+  // The full model bounds may be dominated by a wide stance or accessories.
+  // Follow the torso/head cross-sections instead of forcing the spine onto the
+  // model-wide centerline, which can sit beside a leaning or turned figure.
+  for(const landmark of [
+    {name:'hip',fallback:0.54,min:0.45,max:0.60},
+    {name:'supine',fallback:0.66,min:0.58,max:0.73},
+    {name:'chest',fallback:0.80,min:0.72,max:0.87},
+    {name:'neck',fallback:0.90,min:0.84,max:0.95},
+    {name:'head',fallback:0.92,min:0.87,max:0.96}
+  ]){
+    const bone=boneByName.get(landmark.name);if(!bone)continue;
+    const targetIndex=bones.indexOf(bone),hasCandidate=assignments[targetIndex]>=0;
+    bone.position.y=hasCandidate
+      ?THREE.MathUtils.clamp(bone.position.y,y(landmark.min),y(landmark.max))
+      :y(landmark.fallback);
+    const slice=sampleCoreSlice(bone.position.y);
+    if(slice){bone.position.x=slice.x;bone.position.z=slice.z;}
+  }
   for(const [side,prefix] of [[1,'Left'],[-1,'Right']]){
     const landmarks=[
       {name:`${prefix}UpperLeg`,fallback:0.50,min:0.43,max:0.56},

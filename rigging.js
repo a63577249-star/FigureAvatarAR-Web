@@ -1268,8 +1268,18 @@ async function generateRigAndWeights(){
     }
     for(const def of BONE_DEFS){def.bone=new THREE.Bone();def.bone.name=def.name;}
     for(const def of BONE_DEFS){
-      if(def.parent){const parent=boneByName(def.parent);parent.bone.add(def.bone);def.bone.position.copy(def.position).sub(parent.position);}
-      else{rigRoot.add(def.bone);def.bone.position.copy(def.position);}
+      const parent=def.parent?boneByName(def.parent)?.bone:rigRoot;
+      if(!parent)throw new Error(`${def.label}の親ボーン「${def.parent}」が見つかりません。`);
+      parent.add(def.bone);
+      // BONE_DEFS positions are all in ImportedModel local coordinates. A
+      // child's Object3D.position is relative to its immediate parent, whose
+      // own position is already parent-relative. Subtracting parent.position
+      // only works for a one-level hierarchy and displaces deeper joints.
+      // Convert the requested model-local point through world space into the
+      // actual parent's local space so every visible joint remains in place.
+      const targetWorld=modelRoot.localToWorld(def.position.clone());
+      parent.updateWorldMatrix(true,false);
+      def.bone.position.copy(parent.worldToLocal(targetWorld));
     }
     generatedRig=rigRoot;
     modelRoot.updateMatrixWorld(true);

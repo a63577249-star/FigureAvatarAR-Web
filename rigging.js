@@ -5,7 +5,7 @@ import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
 import { MTLLoader } from 'three/addons/loaders/MTLLoader.js';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
-import { createAiSkeletonTools } from './ai-skeleton.js?v=download-progress-20261217';
+import { createAiSkeletonTools } from './ai-skeleton.js?v=pose-branch-20261224';
 import { createWeightingTools } from './weighting.js?v=pmx-reference-20261218';
 
 const BONE_DEFS = [
@@ -1212,20 +1212,30 @@ async function runAiAutoRig(mode){
         setStatus(`軽量AIは配置できませんでした（${reason}）。標準19関節を仮配置したので、手動で調整してウェイトを生成できます。`);
         return;
       }
+      const poseClass=aiSkeleton.classifyAiRigPose(modelLocalBounds());
+      if(poseClass.strategy==='posed'){
+        const mobileCandidates=BONE_DEFS.filter(bone=>bone.position).map(bone=>({
+          ...bone,position:bone.position.clone()
+        }));
+        const fitted=aiSkeleton.fitAiPredictionToBasic19(mobileCandidates,modelLocalBounds(),'posed');
+        BONE_DEFS.splice(0,BONE_DEFS.length,...fitted.bones);
+        updateMarkers();renderBoneList();
+      }
       autoButton.textContent='標準19関節に戻す';
-      setStatus(`スマホ向け軽量AIが${joints}関節を推定しました。画像からの推定なので、関節位置を確認・修正してウェイトを生成してください。`);
+      setStatus(`スマホ向け軽量AIが${joints}関節を推定しました。形状判定:「${poseClass.label}」${poseClass.strategy==='posed'?'。ポーズ姿勢用の補正を適用しました。':''}関節位置を確認・修正してウェイトを生成してください。`);
       return;
     }
     if(IS_MOBILE_DEVICE) setStatus('PC向けUniRigをスマートフォンで実行中です。大きなモデルを取得するため、ページが再読み込みされる可能性があります。');
     const prediction=await aiSkeleton.predictAiSkeleton();
     const candidates=aiSkeleton.buildAiBoneDefs(prediction.tokens,prediction.center,prediction.longest,prediction.bounds);
-    const fitted=aiSkeleton.fitAiPredictionToBasic19(candidates,prediction.bounds);
+    const poseClass=aiSkeleton.classifyAiRigPose(prediction.bounds);
+    const fitted=aiSkeleton.fitAiPredictionToBasic19(candidates,prediction.bounds,poseClass.strategy);
     const nodes=fitted.bones;
     BONE_DEFS.splice(0,BONE_DEFS.length,...nodes);
     rigMode='ai';activeBoneName=BONE_DEFS[0].name;
     updateMarkers();renderBoneList();
     autoButton.textContent='標準19関節に戻す';
-    setStatus(`AI骨格を基本19関節にまとめました（推定点${candidates.length}個のうち${fitted.matched}個を採用）。関節位置を確認し、必要なら修正してからウェイトを生成してください。`);
+    setStatus(`形状を判定し「${poseClass.label}」用の補正でAI骨格を配置しました（推定点${candidates.length}個のうち${fitted.matched}個を採用）。関節位置を確認し、必要なら修正してからウェイトを生成してください。`);
   }catch(error){
     console.error(error);
     const detail=error.message||String(error);

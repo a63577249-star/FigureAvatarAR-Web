@@ -482,7 +482,46 @@ function buildAiBoneDefs(tokens,center,longest,bounds){
   }));
 }
 
-function fitAiPredictionToBasic19(candidates,visibleBounds=null){
+function classifyAiRigPose(visibleBounds=null){
+  const box=visibleBounds?.clone?.()||modelLocalBounds(),size=box.getSize(new THREE.Vector3());
+  const height=Math.max(size.y,0.001);
+  const surfaces=collectVisibleSurfaceRanges().surfaces;
+  const entries=[...new Set(surfaces.map(surface=>surface.entry))].filter(entry=>entry.rootPositions);
+  const lowerXs=[],waistXs=[],chestXs=[];
+  for(const entry of entries){
+    const positions=entry.rootPositions,step=Math.max(3,Math.ceil((positions.length/3)/90000)*3);
+    for(let vertex=0;vertex<positions.length/3;vertex+=step){
+      const offset=vertex*3,px=positions[offset],py=positions[offset+1];
+      const ratio=(py-box.min.y)/height;
+      if(ratio>=0.20&&ratio<=0.43)lowerXs.push(px);
+      else if(ratio>=0.46&&ratio<=0.62)waistXs.push(px);
+      else if(ratio>=0.70&&ratio<=0.84)chestXs.push(px);
+    }
+  }
+  const median=values=>{
+    if(!values.length)return null;
+    values.sort((a,b)=>a-b);
+    return values[Math.floor(values.length*0.5)];
+  };
+  const quantile=(values,ratio)=>{
+    if(!values.length)return null;
+    values.sort((a,b)=>a-b);
+    return values[Math.min(values.length-1,Math.floor((values.length-1)*ratio))];
+  };
+  const low=quantile(lowerXs,0.10),high=quantile(lowerXs,0.90);
+  const lowerSpreadRatio=low===null||high===null?0:(high-low)/height;
+  const waist=median(waistXs),chest=median(chestXs);
+  const torsoShiftRatio=waist===null||chest===null?0:Math.abs(chest-waist)/height;
+  const posed=lowerSpreadRatio>=0.38||torsoShiftRatio>=0.095;
+  return {
+    strategy:posed?'posed':'standing',
+    label:posed?'ポーズ姿勢（広い脚幅・胴の傾き）':'基本の立ち姿',
+    lowerSpreadRatio,torsoShiftRatio
+  };
+}
+
+function fitAiPredictionToBasic19(candidates,visibleBounds=null,strategy='standing'){
+  const usePoseAware=strategy==='posed';
   const box=visibleBounds?.clone?.()||modelLocalBounds(),size=box.getSize(new THREE.Vector3()),center=box.getCenter(new THREE.Vector3());
   const height=Math.max(size.y,0.001),width=Math.max(size.x,0.001),longest=Math.max(size.x,size.y,size.z,0.001);
   const y=ratio=>box.min.y+height*ratio,x=ratio=>center.x+width*ratio;
@@ -549,7 +588,9 @@ function fitAiPredictionToBasic19(candidates,visibleBounds=null){
     assignments[pair.target]=pair.candidate;usedCandidates.add(pair.candidate);
   }
   let matched=0;
-  const maxCorrection=Math.min(longest*0.035,height*0.015);
+  const maxCorrection=usePoseAware
+    ?Math.min(longest*0.20,height*0.18)
+    :Math.min(longest*0.035,height*0.015);
   for(let index=0;index<bones.length;index++){
     const target=targetByName.get(bones[index].name);
     bones[index].position=target.clone();
@@ -557,7 +598,7 @@ function fitAiPredictionToBasic19(candidates,visibleBounds=null){
     if(candidate>=0){
       const correction=candidates[candidate].position.clone().sub(target);
       if(correction.length()>maxCorrection)correction.setLength(maxCorrection);
-      bones[index].position.addScaledVector(correction,0.35);
+      bones[index].position.addScaledVector(correction,usePoseAware?0.85:0.35);
       matched++;
     }
   }
@@ -565,7 +606,7 @@ function fitAiPredictionToBasic19(candidates,visibleBounds=null){
   // not tilt the hip-to-thigh roots or lower the knees again.
   const boneByName=new Map(bones.map(bone=>[bone.name,bone]));
   const hip=boneByName.get('hip');
-  if(hip){
+  if(hip&&!usePoseAware){
     for(const [side,prefix] of [[1,'Left'],[-1,'Right']]){
       const upperLeg=boneByName.get(`${prefix}UpperLeg`),knee=boneByName.get(`${prefix}Knee`),ankle=boneByName.get(`${prefix}Ankle`);
       if(upperLeg){
@@ -578,7 +619,75 @@ function fitAiPredictionToBasic19(candidates,visibleBounds=null){
       }
     }
   }
+  if(usePoseAware){
+    const visibleEntries=[...new Set(visibleSurfaces.map(surface=>surface.entry))]
+      .filter(entry=>entry.rootPositions);
+    const sampleStrideFor=entry=>Math.max(3,Math.ceil((entry.rootPositions.length/3)/120000)*3);
+    const coreXs=[];
+    for(const entry of visibleEntries){
+      const positions=entry.rootPositions,step=sampleStrideFor(entry);
+      for(let vertex=0;vertex<positions.length/3;vertex+=step){
+        const offset=vertex*3,px=positions[offset],py=positions[offset+1];
+        if(py<y(.42)||py>y(.58)||Math.abs(px-center.x)>width*0.20)continue;
+        coreXs.push(px);
+      }
+    }
+    const median=values=>{
+      if(!values.length)return null;
+      values.sort((a,b)=>a-b);
+      return values[Math.floor(values.length*0.5)];
+    };
+    const torsoCenterX=median(coreXs)??center.x;
+    const lateralMargin=Math.max(width*0.02,height*0.01);
+    const sampleSlice=(targetY,side=null)=>{
+      const halfBand=Math.max(height*0.022,0.005),xs=[],zs=[];
+      const relativeY=(targetY-box.min.y)/height;
+      const halfWidth=Math.max(width*(relativeY>=0.84?0.44:0.24),height*0.055);
+      for(const entry of visibleEntries){
+        const positions=entry.rootPositions,step=sampleStrideFor(entry);
+        for(let vertex=0;vertex<positions.length/3;vertex+=step){
+          const offset=vertex*3,px=positions[offset],py=positions[offset+1];
+          if(Math.abs(py-targetY)>halfBand)continue;
+          if(side===null&&Math.abs(px-torsoCenterX)>halfWidth)continue;
+          if(side!==null&&(px-torsoCenterX)*side<lateralMargin)continue;
+          xs.push(px);zs.push(positions[offset+2]);
+        }
+      }
+      if(xs.length<12)return null;
+      return {x:median(xs),z:median(zs)};
+    };
+    for(const landmark of [
+      {name:'hip',fallback:0.54,min:0.45,max:0.60},
+      {name:'supine',fallback:0.66,min:0.58,max:0.73},
+      {name:'chest',fallback:0.80,min:0.72,max:0.87},
+      {name:'neck',fallback:0.90,min:0.84,max:0.95},
+      {name:'head',fallback:0.92,min:0.87,max:0.96}
+    ]){
+      const bone=boneByName.get(landmark.name);if(!bone)continue;
+      bone.position.y=assignments[bones.indexOf(bone)]>=0
+        ?THREE.MathUtils.clamp(bone.position.y,y(landmark.min),y(landmark.max))
+        :y(landmark.fallback);
+      const slice=sampleSlice(bone.position.y);
+      if(slice){bone.position.x=slice.x;bone.position.z=slice.z;}
+    }
+    for(const [side,prefix] of [[1,'Left'],[-1,'Right']]){
+      for(const landmark of [
+        {name:`${prefix}UpperLeg`,fallback:0.50,min:0.43,max:0.56},
+        {name:`${prefix}Knee`,fallback:0.30,min:0.22,max:0.38},
+        {name:`${prefix}Ankle`,fallback:0.10,min:0.035,max:0.17}
+      ]){
+        const bone=boneByName.get(landmark.name);if(!bone)continue;
+        bone.position.y=assignments[bones.indexOf(bone)]>=0
+          ?THREE.MathUtils.clamp(bone.position.y,y(landmark.min),y(landmark.max))
+          :y(landmark.fallback);
+        const slice=sampleSlice(bone.position.y,side);
+        if(slice){bone.position.x=slice.x;bone.position.z=slice.z;}
+      }
+      const shoulder=boneByName.get(`${prefix}Shoulder`),upperArm=boneByName.get(`${prefix}UpperArm`),elbow=boneByName.get(`${prefix}Elbow`);
+      if(shoulder&&upperArm&&elbow)upperArm.position.copy(shoulder.position).lerp(elbow.position,0.5);
+    }
+  }
   return {bones,matched};
 }
-  return {predictAiSkeleton,buildAiBoneDefs,fitAiPredictionToBasic19,setLocalModelFiles};
+  return {predictAiSkeleton,buildAiBoneDefs,classifyAiRigPose,fitAiPredictionToBasic19,setLocalModelFiles};
 }
